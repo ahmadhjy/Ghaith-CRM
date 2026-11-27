@@ -2,6 +2,7 @@ from django.db import models
 from django.contrib.auth.models import User
 from tasks.models import LeadTask
 from django.utils import timezone
+from display.constants import LEAD_STATUS_API_LABELS
 import re
 
 class Attachment(models.Model):
@@ -62,6 +63,8 @@ class CrmUserProfile(models.Model):
         ),
     )
 
+    ahkina_agent_id = models.CharField(max_length=128, null=True, blank=True, unique=True)
+
     def __str__(self):
         dept = self.department.name if self.department_id else "No department"
         return f"{self.user.username} — {dept}"
@@ -117,6 +120,8 @@ def get_destination_choices():
 
 
 class Lead(models.Model):
+    ahkina_conversation_id = models.CharField(max_length=128, null=True, blank=True, unique=True)
+    chat_summary_generated_at = models.DateTimeField(null=True, blank=True)
     reason_of_travel = models.TextField(blank=True, null=True)
     why_this_destination = models.TextField(blank=True, null=True)
     travel_dates_flexible = models.BooleanField(blank=True, default=False)
@@ -127,7 +132,7 @@ class Lead(models.Model):
     # Optional email to store contact address coming from external systems/APIs
     email = models.EmailField(blank=True, null=True)
     country_code = models.CharField(max_length=5, default='+961')
-    phone = models.CharField(max_length=15)
+    phone = models.CharField(max_length=16)
     whatsapp_received_on = models.CharField(
         max_length=30,
         blank=True,
@@ -170,14 +175,7 @@ class Lead(models.Model):
         ('travel insurance', 'Travel Insurance'),
     ]
 
-    STATUS_CHOICES = [
-        ('onhold', 'On Hold'),
-        ('processing', 'Processing'),
-        ('negotiation', 'Negotiation'),
-        ('finalized', 'Finalized'),
-        ('followup', 'Follow-Up'),
-        ('done', 'Unqualified'),
-    ]
+    STATUS_CHOICES = list(LEAD_STATUS_API_LABELS.items())
 
     type_of_service = models.CharField(max_length=50, choices=SERVICE_CHOICES, blank=True, default='')
     status = models.CharField(max_length=50, choices=STATUS_CHOICES, blank=True, default='onhold')
@@ -234,6 +232,13 @@ class Lead(models.Model):
     def save(self, *args, **kwargs):
         if self.pk is not None:
             original = Lead.objects.get(pk=self.pk)
+            saved_fields = kwargs.get('update_fields')
+            self._refresh_ahkina_summary = (
+                self.ahkina_conversation_id
+                and self.request_stage in {'sold', 'lost', 'done'}
+                and self.request_stage != original.request_stage
+                and (saved_fields is None or {'status', 'sold', 'lost'}.intersection(saved_fields))
+            )
             if original.status == 'onhold' and self.status != 'onhold':
                 self.status_changed_at = timezone.now()
             elif self.status in ['processing', 'negotiation'] and self.status != original.status:
@@ -267,6 +272,35 @@ class Lead(models.Model):
         super(Lead, self).save(*args, **kwargs)
 
     @property
+    def request_stage(self):
+        if self.status == 'finalized':
+            if self.sold:
+                return 'sold'
+            if self.lost:
+                return 'lost'
+        return self.status
+
+    @property
+    def whatsapp_chat_url(self):
+        from display.phone_utils import digits_only
+
+        phone = (self.phone or '').strip()
+        if not phone:
+            return ''
+        digits = digits_only(phone)
+        if phone.startswith('00'):
+            digits = digits[2:]
+        elif not phone.startswith('+'):
+            country = digits_only(self.country_code or '')
+            if not country:
+                return ''
+            if not digits.startswith(country):
+                digits = country + digits.lstrip('0')
+        if 7 <= len(digits) <= 15 and not digits.startswith('0'):
+            return f'https://wa.me/{digits}'
+        return ''
+
+    @property
     def is_overdue(self):
         if self.status_changed_at and self.status not in ['done', 'finalized', 'onhold']:
             end_time = self.status_changed_at + timezone.timedelta(minutes=self.period)
@@ -289,6 +323,12 @@ class LeadPassenger(models.Model):
 
     def __str__(self):
         return self.name or f"Passenger #{self.pk}"
+
+
+class AhkinaDailyReport(models.Model):
+    date = models.DateField(unique=True)
+    metrics = models.JSONField(default=list)
+    synced_at = models.DateTimeField(auto_now=True)
 
 
 class CrmNotification(models.Model):

@@ -142,7 +142,7 @@ class CrmUserProfileInline(admin.StackedInline):
     can_delete = False
     fk_name = 'user'
     verbose_name_plural = 'CRM profile'
-    fields = ('department', 'receives_lead_assignments', 'sophia_agent_id')
+    fields = ('department', 'receives_lead_assignments', 'sophia_agent_id', 'ahkina_agent_id')
 
 class DailyReportAdmin(admin.ModelAdmin):
     search_fields = ['user__username', 'date']

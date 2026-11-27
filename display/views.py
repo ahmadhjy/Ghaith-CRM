@@ -336,6 +336,9 @@ def takeover_lead(request, lead_id):
 
 @login_required(login_url="/login/")
 def display_data(request):
+    from display.ahkina_views import REQUEST_STAGES
+    from display.services.ahkina import configured
+
     status_choices = Lead.STATUS_CHOICES
     selected_status = request.GET.get('status', '')
     search_query = request.GET.get('search', '')
@@ -374,7 +377,12 @@ def display_data(request):
         leads = paginator.page(paginator.num_pages)
 
     all_leads = Lead.objects.filter(assigned_to=request.user, is_archived=False).exclude(status='done')
-    status_counts = dict(Counter(all_leads.values_list('status', flat=True)))
+    labels = dict(Lead.STATUS_CHOICES)
+    status_counts = [
+        (stage, labels.get(stage, stage), count)
+        for stage, count in Counter(all_leads.values_list('status', flat=True)).items()
+        if stage != 'finalized'
+    ]
     sold_count = all_leads.filter(status='finalized', sold=True).count()
     lost_count = all_leads.filter(status='finalized', lost=True).count()
 
@@ -387,6 +395,8 @@ def display_data(request):
     return render(request, 'display_data.html', {
         'data': leads,
         'status_choices': status_choices,  # Now includes 'Sold' and 'Lost'
+        'request_stages': REQUEST_STAGES,
+        'ahkina_summary_ready': configured('SUMMARY'),
         'selected_status': selected_status,
         'status_counts': status_counts,
         'page': page,
@@ -775,10 +785,16 @@ def get_numeric_profit(self):
 
 @login_required(login_url="/login/")
 def stats_dashboard(request):
+    from display.models import AhkinaDailyReport
     from display.stats_service import build_stats_dashboard_context
 
-    return render(
-        request,
-        'stats_dashboard.html',
-        build_stats_dashboard_context(request),
-    )
+    context = build_stats_dashboard_context(request)
+    if context['can_view_team']:
+        reports = AhkinaDailyReport.objects.filter(
+            date__range=(context['date_from'], context['date_to']),
+        ).order_by('-date')
+        report_days = list(reports.values_list('date', flat=True))
+        selected = next((day for day in report_days if day.isoformat() == request.GET.get('ahkina_day')), None)
+        context['ahkina_report_days'] = report_days
+        context['ahkina_report'] = reports.filter(date=selected).first() if selected else reports.first()
+    return render(request, 'stats_dashboard.html', context)

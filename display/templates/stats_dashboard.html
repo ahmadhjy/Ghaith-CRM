@@ -41,6 +41,34 @@
         <button class="req-btn req-btn--primary" type="submit"><i class="fas fa-filter"></i> Apply period</button>
     </form>
 
+    {% if can_view_team and ahkina_report %}
+    <section class="section stats-table-card">
+        <h2>Ahkina reports</h2>
+        <form method="get" class="stats-filter-bar">
+            <input type="hidden" name="date_from" value="{{ date_from }}">
+            <input type="hidden" name="date_to" value="{{ date_to }}">
+            <div class="req-field">
+                <label for="ahkina-day">Report day (Beirut)</label>
+                <select name="ahkina_day" id="ahkina-day" class="req-select">
+                {% for day in ahkina_report_days %}<option value="{{ day|date:'Y-m-d' }}" {% if day == ahkina_report.date %}selected{% endif %}>{{ day|date:"d M Y" }}</option>{% endfor %}
+                </select>
+            </div>
+            <button class="req-btn req-btn--primary" type="submit">View report</button>
+        </form>
+        <p>Last imported {{ ahkina_report.synced_at|date:"d M Y, H:i" }}</p>
+        <div class="req-table-wrap">
+            <table class="req-table">
+                <thead><tr><th>Report</th><th>Metric</th><th>Channel</th><th>Line</th><th>Value</th></tr></thead>
+                <tbody>
+                {% for metric in ahkina_report.metrics %}
+                    <tr><td>{{ metric.report }}</td><td>{{ metric.label }}</td><td>{{ metric.channel|default:"—" }}</td><td>{{ metric.line|default:"—" }}</td><td>{{ metric.value }} {{ metric.unit }}</td></tr>
+                {% empty %}<tr><td colspan="5">No metrics returned for this day.</td></tr>{% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {% endif %}
+
     <section class="stats-kpis">
         <article class="stats-kpi"><span>{% if can_view_team %}Modified leads{% else %}My modified leads{% endif %}</span><strong>{{ modified_leads }}</strong><small>Within selected period</small></article>
         <article class="stats-kpi stats-kpi--teal"><span>{% if can_view_team %}Sold invoices{% else %}My sold invoices{% endif %}</span><strong>{{ sold_orders }}</strong><small>Assigned invoices marked sold</small></article>

@@ -1,9 +1,11 @@
 <!DOCTYPE html>
+{% load static %}
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>All Requests — Ghaith CRM</title>
+    <link rel="stylesheet" href="{% static 'css/request-actions.css' %}">
 </head>
 <body>
 {% include 'navbar.html' %}
@@ -26,13 +28,11 @@
     </header>
 
     <div class="req-stats">
-        {% for status, count in status_counts.items %}
-        {% if status != "finalized" %}
+        {% for status, label, count in status_counts %}
         <div class="req-stat req-stat--{{ status }}">
-            <span class="req-stat__label">{{ status }}</span>
+            <span class="req-stat__label">{{ label }}</span>
             <span class="req-stat__value">{{ count }}</span>
         </div>
-        {% endif %}
         {% endfor %}
         <div class="req-stat req-stat--sold">
             <span class="req-stat__label">Sold</span>
@@ -87,16 +87,37 @@
                 <tbody>
                     {% for d in data %}
                     <tr class="{% if d.is_overdue %}overdue-lead{% elif d.sold %}sold{% elif d.lost %}lost{% else %}{{ d.status }}{% endif %}">
-                        <td data-label="Name"><strong>{{ d.name }}</strong></td>
+                        <td data-label="Name"><strong>{% if d.whatsapp_chat_url %}<a href="{{ d.whatsapp_chat_url }}" target="_blank" rel="noopener noreferrer">{{ d.name }}</a>{% else %}{{ d.name }}{% endif %}</strong></td>
                         <td data-label="Destination">{{ d.destination|default:"—" }}</td>
                         <td data-label="Department">{% if d.department %}{{ d.department.name }}{% else %}—{% endif %}</td>
                         <td data-label="WhatsApp Line">{{ d.whatsapp_received_on|default:"—" }}</td>
                         <td data-label="Last Customer Msg">{% if d.last_customer_message_at %}{{ d.last_customer_message_at|date:"j M Y, H:i" }}{% else %}—{% endif %}</td>
                         <td data-label="Last Agent Action">{% if d.last_agent_action_at %}{{ d.last_agent_action_at|date:"j M Y, H:i" }}{% else %}—{% endif %}</td>
                         <td data-label="Status">
-                            <span class="req-status-pill req-status-pill--{% if d.sold %}sold{% elif d.lost %}lost{% else %}{{ d.status }}{% endif %}">{{ d.status }}</span>
+                            <select class="req-select request-stage" aria-label="Status for {{ d.name }}" data-url="{% url 'request_status' d.pk %}" data-current="{{ d.request_stage }}"
+                                    data-selling="{{ d.selling_price }}" data-net="{{ d.net }}" data-follow-up="{{ d.follow_up|date:'Y-m-d' }}">
+                                {% if not d.request_stage or d.request_stage == 'finalized' %}<option value="" selected disabled>{{ d.get_status_display|default:"Select a status" }}</option>{% endif %}
+                                {% for value, label in request_stages %}
+                                <option value="{{ value }}" {% if d.request_stage == value %}selected{% endif %}>{{ label }}</option>
+                                {% endfor %}
+                            </select>
                         </td>
-                        <td data-label="Chat Summary">{% include 'shared/table_tooltip.html' with text=d.chat_summary max_length=40 %}</td>
+                        <td data-label="Chat Summary">
+                            <div class="request-summary-actions">
+                                <button type="button" class="req-btn req-btn--outline req-btn--sm request-summary-sync"
+                                        data-url="{% url 'request_summary' d.pk %}" aria-label="Sync summary for {{ d.name }}"
+                                        title="{% if d.ahkina_conversation_id and ahkina_summary_ready %}Sync from Ahkina{% else %}Ahkina summary sync unavailable{% endif %}"
+                                        {% if not d.ahkina_conversation_id or not ahkina_summary_ready %}disabled{% endif %}><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
+                                <div class="request-summary-preview">
+                                    <button type="button" class="req-btn req-btn--outline req-btn--sm request-summary-toggle" aria-label="Preview summary for {{ d.name }}" aria-controls="request-summary-{{ d.pk }}" aria-expanded="false"><i class="fas fa-eye" aria-hidden="true"></i></button>
+                                    <div class="request-summary-popup" id="request-summary-{{ d.pk }}">
+                                        <strong>Chat summary</strong>
+                                        <small class="request-summary-date">{% if d.chat_summary_generated_at %}Generated {{ d.chat_summary_generated_at|date:"d M Y, H:i" }}{% else %}Generation date unavailable{% endif %}</small>
+                                        <p class="request-summary-text">{{ d.chat_summary|default:"No summary saved." }}</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </td>
                         <td data-label="Created">{{ d.created_at|date:"j M Y" }}</td>
                         <td data-label="Edit"><a href="{% url 'edit-model' d.pk %}" class="req-btn req-btn--outline req-btn--sm">Edit</a></td>
                         <td data-label="Archive"><a href="{% url 'archive_lead' d.pk %}" class="req-link--danger req-btn--sm">Archive</a></td>
@@ -121,6 +142,29 @@
         </div>
     </div>
 </div>
-{% include 'shared/table_tooltip_script.html' %}
+<dialog id="request-stage-dialog" class="request-stage-dialog">
+    <form id="request-stage-form">
+        {% csrf_token %}
+        <h2 id="request-stage-heading">Change status</h2>
+        <div class="req-field" data-stage="sold" hidden>
+            <label for="request-selling-price">Selling price</label>
+            <input id="request-selling-price" type="number" name="selling_price" min="0" step="0.01">
+            <label for="request-net">Net cost</label>
+            <input id="request-net" type="number" name="net" min="0" step="0.01">
+        </div>
+        <div class="req-field" data-stage="lost" hidden>
+            <label for="request-lost-reason">Reason for losing the lead</label>
+            <textarea id="request-lost-reason" name="why" maxlength="4000" rows="3"></textarea>
+        </div>
+        <div class="req-field" data-stage="followup" hidden>
+            <label for="request-follow-up">Follow-up date</label>
+            <input id="request-follow-up" type="date" name="follow_up_date">
+        </div>
+        <p id="request-stage-error" role="alert"></p>
+        <button type="button" class="req-btn req-btn--outline" id="request-stage-cancel">Cancel</button>
+        <button type="submit" class="req-btn req-btn--primary">Save status</button>
+    </form>
+</dialog>
+<script src="{% static 'JS/request-actions.js' %}" defer></script>
 </body>
 </html>

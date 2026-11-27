@@ -32,15 +32,21 @@ LEAD_STATUS_API_VALUES = {
     "negotiation",
     "finalized",
     "followup",
+    "followup_first",
+    "followup_second",
+    "followup_third",
     "done",
 }
 
 LEAD_STATUS_API_LABELS = {
     "onhold": "On Hold",
     "processing": "Processing",
-    "negotiation": "Negotiation",
+    "negotiation": "Offer Sent",
     "finalized": "Finalized",
-    "followup": "Follow-Up",
+    "followup": "Postponed",
+    "followup_first": "First Follow-up",
+    "followup_second": "Second Follow-up",
+    "followup_third": "Third Follow-up",
     "done": "Unqualified",
 }
 

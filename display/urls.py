@@ -1,6 +1,6 @@
 from django.urls import path, include
 from . import views
-from . import lead_api_views
+from . import ahkina_views, lead_api_views
 from django.contrib.auth import views as auth_views
 
 urlpatterns = [
@@ -16,6 +16,9 @@ urlpatterns = [
     path('login/', auth_views.LoginView.as_view(), name='login_user'),
     path('logout/', views.logout_user, name='logout-user'),
     path('', views.display_data, name='display_data'),
+    path('requests/<int:pk>/status/', ahkina_views.request_status, name='request_status'),
+    path('requests/<int:pk>/summary/', ahkina_views.request_summary, name='request_summary'),
+    path('api/integrations/ahkina/events/', ahkina_views.ahkina_webhook, name='ahkina_webhook'),
     path('edit/<int:pk>/', views.edit_model, name='edit-model'),
     path('lead/<int:lead_id>/attachment/<int:attachment_id>/delete/', views.delete_attachment, name='delete_attachment'),
     path('attach/<int:pk>/', views.add_attachment, name='add_attachment'),
