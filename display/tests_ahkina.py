@@ -63,6 +63,40 @@ class AhkinaIntegrationTests(TestCase):
         self.assertEqual(self.send(assigned_agent_id='unknown').status_code, 422)
         self.assertFalse(Lead.objects.exists())
 
+    @override_settings(AHKINA_PILOT_WEBHOOK_TOKEN='pilot-test-token', AHKINA_PILOT_WHATSAPP_LINE='+96176123456')
+    def test_pilot_login_and_webhook_are_scoped_to_pilot_requests(self):
+        internal = self.send(conversation_id='private-chat', customer_name='Internal private lead').json()
+        profile = self.agent.crm_profile
+        profile.ehkina_pilot = True
+        profile.save()
+        self.assertEqual(self.send(token='pilot-test-token', conversation_id='private-chat').status_code, 422)
+        self.assertEqual(self.send(token='pilot-test-token', whatsapp_line='+96176111111').status_code, 422)
+        result = self.send(token='pilot-test-token', customer_name='Pilot inquiry')
+        self.assertEqual(result.status_code, 201)
+        self.assertEqual(self.send(token='pilot-test-token', assigned_agent_id='').status_code, 422)
+        self.assertEqual(self.send().status_code, 422)
+
+        self.client.force_login(self.agent)
+        page = self.client.get(reverse('display_data'), follow=True)
+        self.assertContains(page, 'Pilot inquiry')
+        self.assertNotContains(page, 'Internal private lead')
+        self.assertNotContains(page, 'All Orders')
+        for view, args in (
+            ('admin:index', []), ('stats_dashboard', []), ('current_lead_tasks', []),
+            ('list_daily_reports', []), ('takeover_list', []), ('edit-model', [internal['lead_id']]),
+        ):
+            self.assertEqual(self.client.get(reverse(view, args=args)).status_code, 403, view)
+        hidden = reverse('request_status', args=[internal['lead_id']])
+        self.assertEqual(self.client.post(hidden, {'stage': 'done'}).status_code, 404)
+        self.assertEqual(self.client.post(reverse('request_summary', args=[internal['lead_id']])).status_code, 404)
+        lead_id = result.json()['lead_id']
+        response = self.client.post(reverse('request_status', args=[lead_id]), {
+            'stage': 'sold', 'selling_price': '100', 'net': '60',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(Lead.objects.get(pk=lead_id).sold)
+        self.assertFalse(LeadTask.objects.filter(lead_id=lead_id).exists())
+
     def test_inline_sold_uses_existing_workflow_and_refreshes_after_commit(self):
         self.send()
         lead = Lead.objects.get()

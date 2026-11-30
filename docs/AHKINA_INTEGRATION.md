@@ -16,6 +16,8 @@ Ehkina connects and screens WhatsApp, Facebook and Instagram conversations. Ghai
 
 **Before connecting production** · Confirm payload shapes and authentication in both directions, share pilot agent IDs, and agree on the report pull time after data for the day is complete. This document specifies Ghaith’s supported interface and proposed response shapes for Ehkina to confirm or implement.
 
+**Restricted pilot** · Ghaith provides a separate pilot token and enables **Ehkina pilot (Requests only)** on the CRM test user's profile. The pilot token accepts events only for the configured WhatsApp test line and requires the mapped `assigned_agent_id` on every event. The pilot login only sees its assigned pilot requests and can use the inline status and summary controls. Pilot Sold transitions do not create orders. Ghaith sets `AHKINA_PILOT_WEBHOOK_TOKEN` and `AHKINA_PILOT_WHATSAPP_LINE` on the server. Exchange the pilot credential privately.
+
 ## 2. Live events | Ehkina sends to Ghaith
 
 **POST /api/integrations/ahkina/events/** on the Ghaith CRM host provided for the pilot. Send JSON with `Content-Type: application/json` and `Authorization: Bearer <ghaith-webhook-token>`. The token is issued by Ghaith.

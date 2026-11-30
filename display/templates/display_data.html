@@ -20,8 +20,10 @@
             <div class="req-hero__footer">
                 <span><i class="fas fa-inbox"></i> Active pipeline</span>
                 <div class="req-hero__actions">
+                    {% if not request.ehkina_pilot %}
                     <a href="{% url 'create_lead' %}" class="req-btn-ghost"><i class="fas fa-plus"></i> Add Request</a>
                     <a href="{% url 'archived_leads' %}" class="req-btn-ghost"><i class="fas fa-archive"></i> Archived</a>
+                    {% endif %}
                 </div>
             </div>
         </div>
@@ -80,8 +82,7 @@
                         <th>Status</th>
                         <th>Chat Summary</th>
                         <th>Created</th>
-                        <th>Edit</th>
-                        <th>Archive</th>
+                        {% if not request.ehkina_pilot %}<th>Edit</th><th>Archive</th>{% endif %}
                     </tr>
                 </thead>
                 <tbody>
@@ -119,11 +120,13 @@
                             </div>
                         </td>
                         <td data-label="Created">{{ d.created_at|date:"j M Y" }}</td>
+                        {% if not request.ehkina_pilot %}
                         <td data-label="Edit"><a href="{% url 'edit-model' d.pk %}" class="req-btn req-btn--outline req-btn--sm">Edit</a></td>
                         <td data-label="Archive"><a href="{% url 'archive_lead' d.pk %}" class="req-link--danger req-btn--sm">Archive</a></td>
+                        {% endif %}
                     </tr>
                     {% empty %}
-                    <tr><td colspan="11"><div class="req-empty"><i class="fas fa-inbox"></i>No requests found.</div></td></tr>
+                    <tr><td colspan="{% if request.ehkina_pilot %}9{% else %}11{% endif %}"><div class="req-empty"><i class="fas fa-inbox"></i>No requests found.</div></td></tr>
                     {% endfor %}
                 </tbody>
             </table>

@@ -88,14 +88,14 @@ def build_stats_dashboard_context(request):
     # Full team numbers only for Sara / Developer / Accounting — not every staff user.
     can_view_team = user_can_view_management_dashboards(request.user)
 
-    all_leads = Lead.objects.filter(modified_leads_q(start_dt, end_dt))
+    all_leads = Lead.objects.filter(modified_leads_q(start_dt, end_dt), is_ehkina_pilot=False)
     all_orders = LeadTask.objects.filter(
         sold_orders_q(start_dt, end_dt),
         lead__sold=True,
     ).select_related("lead", "assigned_to").prefetch_related("service_set").distinct()
 
     employees = list(
-        User.objects.filter(is_sales=True, is_active=True).order_by(
+        User.objects.filter(is_sales=True, is_active=True).exclude(crm_profile__ehkina_pilot=True).order_by(
             "first_name", "username"
         )
     )

@@ -42,7 +42,7 @@ def assign_user_for_department(
       4) first active user in department (any)
       5) first active user in CRM (fallback)
     """
-    users_qs = User.objects.filter(is_active=True)
+    users_qs = User.objects.filter(is_active=True).exclude(crm_profile__ehkina_pilot=True)
 
     if not explicit_username:
         explicit_username = resolve_assignee_from_chat_label(department, chat_label)

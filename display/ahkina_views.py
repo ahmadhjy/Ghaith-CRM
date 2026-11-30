@@ -60,13 +60,22 @@ class ConversationEvent(forms.Form):
         return data
 
 
-def apply_conversation_event(data):
+def apply_conversation_event(data, *, pilot):
     conversation_id = data['conversation_id']
     lead = Lead.objects.select_for_update().filter(ahkina_conversation_id=conversation_id).first()
     created = lead is None
+    if lead and lead.is_ehkina_pilot != pilot:
+        raise ValueError('Conversation belongs to a different integration scope.')
+    if lead and pilot and not CrmUserProfile.objects.filter(
+        user_id=lead.assigned_to_id, user__is_active=True,
+        ehkina_pilot=True, ahkina_agent_id=data['assigned_agent_id'],
+        receives_lead_assignments=True, department__is_active=True,
+    ).exists():
+        raise ValueError('Use the mapped pilot agent ID on every pilot event.')
     if created:
         profile = CrmUserProfile.objects.select_related('department').filter(
             ahkina_agent_id=data['assigned_agent_id'] or None,
+            ehkina_pilot=pilot,
             receives_lead_assignments=True, user__is_active=True, department__is_active=True,
         ).first() if data['assigned_agent_id'] else None
         if not profile:
@@ -77,6 +86,7 @@ def apply_conversation_event(data):
         country_code = data['country_code'] or ('+961' if phone.startswith('+961') else '')
         lead = Lead.objects.create(
             ahkina_conversation_id=conversation_id,
+            is_ehkina_pilot=pilot,
             name=data['customer_name'] or data['customer_phone'] or 'Social inquiry',
             country_code=country_code, phone=phone, channel=CHANNELS[data['channel']],
             whatsapp_received_on=data['whatsapp_line'], destination=data['destination'],
@@ -94,9 +104,12 @@ def apply_conversation_event(data):
 @require_POST
 def ahkina_webhook(request):
     secret = config('WEBHOOK_TOKEN')
-    if not secret:
+    pilot_secret = config('PILOT_WEBHOOK_TOKEN')
+    if not secret and not pilot_secret:
         return JsonResponse({'error': 'Integration unavailable.'}, status=503)
-    if not compare_digest(request.headers.get('Authorization', '').encode(), f'Bearer {secret}'.encode()):
+    authorization = request.headers.get('Authorization', '').encode()
+    pilot = bool(pilot_secret and compare_digest(authorization, f'Bearer {pilot_secret}'.encode()))
+    if not pilot and not (secret and compare_digest(authorization, f'Bearer {secret}'.encode())):
         return JsonResponse({'error': 'Unauthorized.'}, status=401)
     body = request.body
     if len(body) > 65_536:
@@ -110,16 +123,22 @@ def ahkina_webhook(request):
     event = ConversationEvent(payload)
     if not event.is_valid():
         return JsonResponse({'errors': event.errors.get_json_data()}, status=422)
+    if pilot:
+        line = config('PILOT_WHATSAPP_LINE')
+        if not line:
+            return JsonResponse({'error': 'Pilot WhatsApp line not configured.'}, status=503)
+        if event.cleaned_data['channel'] != 'whatsapp' or event.cleaned_data['whatsapp_line'] != line:
+            return JsonResponse({'error': 'Use the configured pilot WhatsApp line.'}, status=422)
     try:
         try:
             with transaction.atomic():
-                lead, created = apply_conversation_event(event.cleaned_data)
+                lead, created = apply_conversation_event(event.cleaned_data, pilot=pilot)
         except IntegrityError:
             # A concurrent first delivery may already have created this conversation.
             if not Lead.objects.filter(ahkina_conversation_id=event.cleaned_data['conversation_id']).exists():
                 raise
             with transaction.atomic():
-                lead, created = apply_conversation_event(event.cleaned_data)
+                lead, created = apply_conversation_event(event.cleaned_data, pilot=pilot)
     except ValueError as exc:
         return JsonResponse({'error': str(exc)}, status=422)
     return JsonResponse({'lead_id': lead.pk, 'created': created}, status=201 if created else 200)
@@ -131,6 +150,13 @@ class InlineStatusForm(forms.Form):
     net = forms.DecimalField(max_digits=14, decimal_places=2, min_value=0, required=False)
     why = forms.CharField(max_length=4000, required=False)
     follow_up_date = forms.DateField(required=False, input_formats=['%Y-%m-%d'])
+
+
+def requests_for_user(request):
+    leads = Lead.objects.filter(assigned_to=request.user, is_archived=False)
+    if request.ehkina_pilot:
+        leads = leads.filter(is_ehkina_pilot=True)
+    return leads
 
 
 @login_required(login_url='/login/')
@@ -146,7 +172,7 @@ def request_status(request, pk):
     try:
         with transaction.atomic():
             lead = get_object_or_404(
-                Lead.objects.select_for_update(), pk=pk, assigned_to=request.user, is_archived=False,
+                requests_for_user(request).select_for_update(), pk=pk,
             )
             if lead.request_stage != stage:
                 if stage in {'sold', 'lost', 'followup'}:
@@ -170,7 +196,7 @@ def request_status(request, pk):
 @login_required(login_url='/login/')
 @require_POST
 def request_summary(request, pk):
-    lead = get_object_or_404(Lead, pk=pk, assigned_to=request.user, is_archived=False)
+    lead = get_object_or_404(requests_for_user(request), pk=pk)
     try:
         refresh_summary(lead)
     except AhkinaError as exc:

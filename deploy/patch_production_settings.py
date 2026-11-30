@@ -157,6 +157,11 @@ def patch_settings(path: Path) -> list[str]:
         text = text.rstrip() + ACCOUNTING_SETTINGS_BLOCK + '\n'
         changes.append('added accounting module settings block')
 
+    pilot_middleware = 'display.middleware.EhkinaPilotAccessMiddleware'
+    if pilot_middleware not in text:
+        text = text.rstrip() + f'\n\nMIDDLEWARE = list(MIDDLEWARE) + [{pilot_middleware!r}]\n'
+        changes.append('added Ehkina pilot access middleware')
+
     if changes:
         path.write_text(text, encoding='utf-8')
 

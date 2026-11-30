@@ -132,7 +132,8 @@ def apply_close_deal(lead: Lead, data: dict) -> Lead:
         try:
             from tasks.calendar_sync import sync_followup_event
 
-            sync_followup_event(lead, user=lead.assigned_to)
+            if not lead.is_ehkina_pilot:
+                sync_followup_event(lead, user=lead.assigned_to)
         except Exception:
             pass
 

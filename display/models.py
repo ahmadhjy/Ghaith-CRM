@@ -63,7 +63,10 @@ class CrmUserProfile(models.Model):
         ),
     )
 
-    ahkina_agent_id = models.CharField(max_length=128, null=True, blank=True, unique=True)
+    ahkina_agent_id = models.CharField('Ehkina agent ID', max_length=128, null=True, blank=True, unique=True)
+    ehkina_pilot = models.BooleanField(
+        'Ehkina pilot (Requests only)', default=False, help_text="Limit this account to its own Ehkina pilot requests.",
+    )
 
     def __str__(self):
         dept = self.department.name if self.department_id else "No department"
@@ -120,6 +123,7 @@ def get_destination_choices():
 
 
 class Lead(models.Model):
+    is_ehkina_pilot = models.BooleanField(default=False, editable=False)
     ahkina_conversation_id = models.CharField(max_length=128, null=True, blank=True, unique=True)
     chat_summary_generated_at = models.DateTimeField(null=True, blank=True)
     reason_of_travel = models.TextField(blank=True, null=True)
@@ -261,7 +265,7 @@ class Lead(models.Model):
             if self.takeover:
                 self.takeover_added_at = timezone.now()
 
-        if self.sold:
+        if self.sold and not self.is_ehkina_pilot:
             selfleads = LeadTask.objects.filter(lead=self)
             if not selfleads:
                 LeadTask.objects.create(

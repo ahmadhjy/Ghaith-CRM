@@ -20,6 +20,8 @@ def sync_terminal_ahkina_summary(sender, instance, raw=False, **kwargs):
 
 @receiver(post_save, sender=Lead)
 def sync_lead_followup_calendar(sender, instance, **kwargs):
+    if instance.is_ehkina_pilot:
+        return
     if instance.status == 'followup' and instance.follow_up:
         from tasks.calendar_sync import sync_followup_event
         sync_followup_event(instance)

@@ -344,6 +344,8 @@ def display_data(request):
     search_query = request.GET.get('search', '')
 
     leads = Lead.objects.filter(assigned_to=request.user, is_archived=False).select_related('department').order_by('-created_at')
+    if request.ehkina_pilot:
+        leads = leads.filter(is_ehkina_pilot=True)
     
     if selected_status:
         if selected_status == 'sold':
@@ -377,6 +379,8 @@ def display_data(request):
         leads = paginator.page(paginator.num_pages)
 
     all_leads = Lead.objects.filter(assigned_to=request.user, is_archived=False).exclude(status='done')
+    if request.ehkina_pilot:
+        all_leads = all_leads.filter(is_ehkina_pilot=True)
     labels = dict(Lead.STATUS_CHOICES)
     status_counts = [
         (stage, labels.get(stage, stage), count)
