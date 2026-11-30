@@ -63,17 +63,26 @@ class AhkinaIntegrationTests(TestCase):
         self.assertEqual(self.send(assigned_agent_id='unknown').status_code, 422)
         self.assertFalse(Lead.objects.exists())
 
-    @override_settings(AHKINA_PILOT_WEBHOOK_TOKEN='pilot-test-token', AHKINA_PILOT_WHATSAPP_LINE='+96176123456')
+    @override_settings(
+        AHKINA_PILOT_WEBHOOK_TOKEN='pilot-test-token', AHKINA_PILOT_WHATSAPP_LINE='+96176123456',
+        AHKINA_PILOT_CRM_USERNAME='agent',
+    )
     def test_pilot_login_and_webhook_are_scoped_to_pilot_requests(self):
         internal = self.send(conversation_id='private-chat', customer_name='Internal private lead').json()
         profile = self.agent.crm_profile
         profile.ehkina_pilot = True
+        profile.ahkina_agent_id = None
         profile.save()
         self.assertEqual(self.send(token='pilot-test-token', conversation_id='private-chat').status_code, 422)
         self.assertEqual(self.send(token='pilot-test-token', whatsapp_line='+96176111111').status_code, 422)
+        del self.payload['assigned_agent_id']
         result = self.send(token='pilot-test-token', customer_name='Pilot inquiry')
         self.assertEqual(result.status_code, 201)
-        self.assertEqual(self.send(token='pilot-test-token', assigned_agent_id='').status_code, 422)
+        self.assertEqual(self.send(
+            token='pilot-test-token', event='message.created', direction='incoming'
+        ).status_code, 200)
+        with override_settings(AHKINA_PILOT_CRM_USERNAME=''):
+            self.assertEqual(self.send(token='pilot-test-token').status_code, 503)
         self.assertEqual(self.send().status_code, 422)
 
         self.client.force_login(self.agent)

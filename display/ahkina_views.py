@@ -60,24 +60,24 @@ class ConversationEvent(forms.Form):
         return data
 
 
-def apply_conversation_event(data, *, pilot):
+def apply_conversation_event(data, *, pilot_profile=None):
+    pilot = pilot_profile is not None
     conversation_id = data['conversation_id']
     lead = Lead.objects.select_for_update().filter(ahkina_conversation_id=conversation_id).first()
     created = lead is None
     if lead and lead.is_ehkina_pilot != pilot:
         raise ValueError('Conversation belongs to a different integration scope.')
-    if lead and pilot and not CrmUserProfile.objects.filter(
-        user_id=lead.assigned_to_id, user__is_active=True,
-        ehkina_pilot=True, ahkina_agent_id=data['assigned_agent_id'],
-        receives_lead_assignments=True, department__is_active=True,
-    ).exists():
-        raise ValueError('Use the mapped pilot agent ID on every pilot event.')
+    if lead and pilot and (
+        lead.assigned_to_id != pilot_profile.user_id or lead.whatsapp_received_on != data['whatsapp_line']
+    ):
+        raise ValueError('Conversation is outside the configured pilot account and line.')
     if created:
-        profile = CrmUserProfile.objects.select_related('department').filter(
-            ahkina_agent_id=data['assigned_agent_id'] or None,
-            ehkina_pilot=pilot,
-            receives_lead_assignments=True, user__is_active=True, department__is_active=True,
-        ).first() if data['assigned_agent_id'] else None
+        profile = pilot_profile
+        if not pilot and data['assigned_agent_id']:
+            profile = CrmUserProfile.objects.select_related('department').filter(
+                ahkina_agent_id=data['assigned_agent_id'], ehkina_pilot=False,
+                receives_lead_assignments=True, user__is_active=True, department__is_active=True,
+            ).first()
         if not profile:
             raise ValueError('Map the assigned agent to an active CRM user and department first.')
         if data['channel'] == 'whatsapp' and not data['customer_phone']:
@@ -123,22 +123,30 @@ def ahkina_webhook(request):
     event = ConversationEvent(payload)
     if not event.is_valid():
         return JsonResponse({'errors': event.errors.get_json_data()}, status=422)
+    pilot_profile = None
     if pilot:
         line = config('PILOT_WHATSAPP_LINE')
         if not line:
             return JsonResponse({'error': 'Pilot WhatsApp line not configured.'}, status=503)
         if event.cleaned_data['channel'] != 'whatsapp' or event.cleaned_data['whatsapp_line'] != line:
             return JsonResponse({'error': 'Use the configured pilot WhatsApp line.'}, status=422)
+        username = config('PILOT_CRM_USERNAME')
+        pilot_profile = CrmUserProfile.objects.select_related('department').filter(
+            user__username=username, user__is_active=True, user__is_staff=False, user__is_superuser=False,
+            ehkina_pilot=True, receives_lead_assignments=True, department__is_active=True,
+        ).first() if username else None
+        if pilot_profile is None:
+            return JsonResponse({'error': 'Pilot CRM account not configured.'}, status=503)
     try:
         try:
             with transaction.atomic():
-                lead, created = apply_conversation_event(event.cleaned_data, pilot=pilot)
+                lead, created = apply_conversation_event(event.cleaned_data, pilot_profile=pilot_profile)
         except IntegrityError:
             # A concurrent first delivery may already have created this conversation.
             if not Lead.objects.filter(ahkina_conversation_id=event.cleaned_data['conversation_id']).exists():
                 raise
             with transaction.atomic():
-                lead, created = apply_conversation_event(event.cleaned_data, pilot=pilot)
+                lead, created = apply_conversation_event(event.cleaned_data, pilot_profile=pilot_profile)
     except ValueError as exc:
         return JsonResponse({'error': str(exc)}, status=422)
     return JsonResponse({'lead_id': lead.pk, 'created': created}, status=201 if created else 200)
