@@ -1,6 +1,6 @@
 # Ghaith CRM | Messaging integration
 
-Technical handoff for Ehkina · Proposed contract · 27 November 2026
+Technical handoff for Ehkina · Updated 8 December 2026
 
 ## 1. Integration overview
 
@@ -14,7 +14,7 @@ Ehkina connects and screens WhatsApp, Facebook and Instagram conversations. Ghai
 
 **What Ehkina provides** · Access to a test channel or WhatsApp line, webhook delivery and retry details, stable identifiers, sample event payloads, HTTPS summary/report endpoint URLs, and appropriately scoped API credentials sent securely. Please share a metric catalog with definitions, dimensions, update delays, and rate limits.
 
-**Before connecting production** · Confirm payload shapes and authentication in both directions, share pilot agent IDs, and agree on the report pull time after data for the day is complete. This document specifies Ghaith’s supported interface and proposed response shapes for Ehkina to confirm or implement.
+**Before connecting production** · Finish testing the summary and daily report with the pilot line. Confirm the production numbers and the CRM assignment for each before enabling the standard webhook configuration.
 
 **Restricted pilot** · Ghaith provides a separate pilot token and enables **Ehkina pilot (Requests only)** on the CRM test user's profile. Ghaith sets `AHKINA_PILOT_WEBHOOK_TOKEN`, `AHKINA_PILOT_WHATSAPP_LINE`, and `AHKINA_PILOT_CRM_USERNAME`. The pilot receives events for that WhatsApp test line and routes them to the specified CRM account, using its CRM department. Omit `assigned_agent_id` for the pilot. The pilot login sees only its assigned pilot requests and can use inline status and summary controls. Pilot Sold transitions do not create orders. Exchange the pilot credential privately. This overrides the standard assignment rules below for pilot events.
 
@@ -64,36 +64,66 @@ For the pilot, please test one inbound message, one agent reply, an automated ou
 
 ## 4. Summary pull | Ghaith calls Ehkina
 
-Provide an HTTPS GET endpoint that accepts `conversation_id` as a query parameter and an Ehkina-issued bearer token. Ghaith will call this endpoint when an agent asks to sync a summary and after a CRM lead transitions to Sold, Lost, or Unqualified. Please confirm whether it generates a fresh summary or gives the most recent completed summary.
+Ghaith sends `GET https://app.ehkina.com/api/integrations/v1/conversations/{conversation_id}/summary` with the Ehkina-issued bearer token. The conversation ID comes from the webhook and is URL-encoded in the path. The CRM pulls the summary when an agent clicks Sync Summary and after a lead transitions to Sold, Lost, or Unqualified.
+
+Ehkina generates summaries in English on demand. It returns the cached summary when it covers the latest message and regenerates it after newer messages arrive.
 
 ```json
 {
-  "conversation_id": "chat-796",
+  "conversation_id": "ehkina-conv-2555",
+  "lead_id": "77",
+  "status": "ready",
   "summary": "Customer asked about a Dubai trip in December.",
-  "generated_at": "2026-11-27T10:20:00+02:00"
+  "language": "en",
+  "generated_at": "2026-12-07T09:12:04.000Z",
+  "covers_through": {"message_event_id": "ehkina-msg-37045", "occurred_at": "2026-12-06T15:36:00.000Z"},
+  "message_count": 6
 }
 ```
 
-Return HTTP 200 with the matching conversation ID, the completed summary as non-empty text (up to 50,000 characters), and its original generation timestamp with a timezone offset. Ghaith retains the newer copy if an older summary is returned. Summary failures leave the CRM lead status and saved summary intact. Please document how your API responds when a summary is pending or missing so we can agree on the recovery flow.
+- **200 ready** · The CRM verifies the conversation ID and generation timestamp and saves the newer summary. Matching uses the webhook conversation ID.
+- **202 pending** · The CRM waits for `Retry-After` (10 seconds in the Ehkina contract) before checking again. The CRM keeps the existing preview during generation.
+- **200 empty** · There are no messages yet. The CRM leaves any saved summary intact.
+- **401 / 404 / 429** · Check the configured API token for 401 and conversation or line access for 404. For 429, use `Retry-After` when provided. Ehkina documents a 120 requests per minute limit.
+
+Summary retries run independently of lead status changes. If the summary is still preparing after the retry window, an agent can request it again from Requests.
 
 ## 5. Reports | Ghaith calls Ehkina
 
-Provide an HTTPS GET endpoint that accepts `date=YYYY-MM-DD` and `timezone=Asia/Beirut`, using the Ehkina-issued bearer token. Start with a daily snapshot after the previous day is complete. Please confirm finalization time, supported report metrics, available channel and line breakdowns, and whether the response is paginated. The example shows the normalized format currently accepted by Ghaith.
+Ghaith sends `GET https://app.ehkina.com/api/integrations/v1/reports/daily?date=YYYY-MM-DD` with the Ehkina-issued bearer token. The report covers one Beirut calendar day and returns one row per connected WhatsApp line, including zero-activity rows. Ehkina finalizes the prior day at midnight Beirut time and recommends pulling from 00:05 onward. Only snapshots with `complete: true` are imported.
 
 ```json
 {
-  "date": "2026-11-26",
-  "metrics": [{
-    "report": "Reply performance",
-    "label": "Median first response",
-    "value": "8.4",
-    "unit": "minutes",
-    "channel": "whatsapp",
-    "line": "+96176123456"
+  "date": "2026-12-06",
+  "timezone": "Asia/Beirut",
+  "complete": true,
+  "lines": [{
+    "whatsapp_line": "+96176123456",
+    "new_conversations": 2,
+    "active_conversations": 4,
+    "customers_who_wrote": 3,
+    "messages_in": 12,
+    "messages_out_agent": 9,
+    "messages_out_automation": 0,
+    "first_agent_reply_seconds": {"median": 300, "average": 413, "replied": 2},
+    "conversations_without_agent_reply": 1
   }]
 }
 ```
 
-Return one object per metric and breakdown (up to 5,000 per day). `report`, `label` and `value` are required strings. `unit`, `channel`, and `line` are optional strings. Individual fields support up to 250 characters. Return an empty metrics list when a completed day has no data. A repeat pull replaces the stored snapshot for that date.
+First-reply times measure the interval from a customer's first message of the day to the first agent reply that same day. The CRM displays response times in seconds and keeps each line separate. A repeat import replaces the stored snapshot for that date. The CRM displays the result in the team statistics dashboard.
 
-**Ghaith deployment configuration** · Set `AHKINA_WEBHOOK_TOKEN`, `AHKINA_API_TOKEN`, `AHKINA_SUMMARY_URL`, and `AHKINA_REPORTS_URL` in the application environment or Django settings. Schedule `python manage.py sync_ahkina_reports` daily after Ehkina confirms its reporting data is ready. To reimport a completed day, pass `--date YYYY-MM-DD`. Keep tokens in the server configuration and exchange them out of band.
+## 6. Ghaith deployment
+
+Set these in the production Django settings or application environment. The outbound API token is issued by Ehkina. The pilot webhook token is the separate inbound credential configured during the webhook pilot.
+
+```python
+AHKINA_API_TOKEN = "paste_the_ehkina_api_token_here"
+AHKINA_SUMMARY_URL = "https://app.ehkina.com/api/integrations/v1/conversations/{conversation_id}/summary"
+AHKINA_REPORTS_URL = "https://app.ehkina.com/api/integrations/v1/reports/daily"
+```
+
+Apply migrations and reload the app. Keep the API token in the server configuration.
+
+- Run `python manage.py retry_ahkina_summaries --watch` in a supervised background task so pending summaries can complete after the agent leaves Requests. Run the same command without `--watch` to process currently due retries once.
+- Schedule `python manage.py sync_ahkina_reports` once a day after 00:05 Beirut time. To import a particular completed day, pass `--date YYYY-MM-DD`.

@@ -335,6 +335,12 @@ class AhkinaDailyReport(models.Model):
     synced_at = models.DateTimeField(auto_now=True)
 
 
+class AhkinaSummaryRetry(models.Model):
+    lead = models.OneToOneField(Lead, on_delete=models.CASCADE, primary_key=True)
+    retry_at = models.DateTimeField(db_index=True)
+    expires_at = models.DateTimeField()
+
+
 class CrmNotification(models.Model):
     """
     Lightweight record to track CRM notifications created when a summary is sent

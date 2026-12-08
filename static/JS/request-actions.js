@@ -79,16 +79,30 @@
     document.querySelectorAll('.request-summary-sync').forEach(button => {
         button.addEventListener('click', async () => {
             button.disabled = true;
+            button.setAttribute('aria-busy', 'true');
             try {
-                const result = await post(button.dataset.url);
+                let result = await post(button.dataset.url);
+                for (let attempt = 0; attempt < 3 && result.status === 'pending'; attempt++) {
+                    const delay = result.retry_after_seconds;
+                    if (delay > 15) break;
+                    await new Promise(resolve => window.setTimeout(resolve, delay * 1000));
+                    result = await post(button.dataset.url);
+                }
+                if (result.status === 'pending') {
+                    window.alert(result.message);
+                    return;
+                }
                 const parent = button.closest('.request-summary-actions');
-                parent.querySelector('.request-summary-text').textContent = result.summary;
-                parent.querySelector('.request-summary-date').textContent = 'Generated ' + result.generated_at;
+                parent.querySelector('.request-summary-text').textContent = result.summary ||
+                    'This conversation has no messages yet.';
+                parent.querySelector('.request-summary-date').textContent = result.generated_at
+                    ? 'Generated ' + result.generated_at : 'Generation date unavailable';
                 parent.querySelector('.request-summary-toggle').setAttribute('aria-expanded', 'true');
             } catch (error) {
                 window.alert(error.message);
             } finally {
                 button.disabled = false;
+                button.removeAttribute('aria-busy');
             }
         });
     });

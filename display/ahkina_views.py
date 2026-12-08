@@ -14,7 +14,7 @@ from django.views.decorators.http import require_POST
 
 from display.lead_errors import LeadSyncError
 from display.models import CrmUserProfile, Lead
-from display.services.ahkina import AhkinaError, config, refresh_summary, timestamp
+from display.services.ahkina import AhkinaError, SummaryPending, config, request_summary_refresh, timestamp
 from display.services.lead_close_deal import apply_close_deal
 
 CHANNELS = {'whatsapp': 'Whatsapp', 'facebook': 'Facebook', 'instagram': 'Instagram'}
@@ -195,7 +195,7 @@ def request_status(request, pk):
         return JsonResponse({'error': exc.message}, status=422)
     return JsonResponse({
         'stage': lead.request_stage,
-        'warning': 'Status saved. The Ahkina summary could not be refreshed.' if (
+        'warning': 'Status saved. The Ehkina summary could not be refreshed.' if (
             getattr(lead, '_ahkina_summary_ok', None) is False
         ) else '',
     })
@@ -206,11 +206,17 @@ def request_status(request, pk):
 def request_summary(request, pk):
     lead = get_object_or_404(requests_for_user(request), pk=pk)
     try:
-        refresh_summary(lead)
+        summary_status = request_summary_refresh(lead)
+    except SummaryPending as pending:
+        return JsonResponse({
+            'status': 'pending', 'retry_after_seconds': pending.retry_after, 'message': str(pending),
+        }, status=202, headers={'Retry-After': str(pending.retry_after)})
     except AhkinaError as exc:
         return JsonResponse({'error': str(exc)}, status=502)
     lead.refresh_from_db(fields=['chat_summary', 'chat_summary_generated_at'])
+    generated_at = lead.chat_summary_generated_at
     return JsonResponse({
+        'status': summary_status,
         'summary': lead.chat_summary,
-        'generated_at': timezone.localtime(lead.chat_summary_generated_at).strftime('%d %b %Y, %H:%M'),
+        'generated_at': timezone.localtime(generated_at).strftime('%d %b %Y, %H:%M') if generated_at else None,
     })

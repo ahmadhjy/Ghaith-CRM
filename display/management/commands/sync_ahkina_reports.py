@@ -8,7 +8,7 @@ from display.services.ahkina import AhkinaError, sync_report
 
 
 class Command(BaseCommand):
-    help = 'Pull a completed Ahkina daily report into the CRM.'
+    help = 'Pull a completed Ehkina daily report into the CRM.'
 
     def add_arguments(self, parser):
         parser.add_argument('--date', type=date.fromisoformat, help='Report day in Beirut, YYYY-MM-DD')

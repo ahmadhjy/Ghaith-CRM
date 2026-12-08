@@ -107,7 +107,7 @@
                             <div class="request-summary-actions">
                                 <button type="button" class="req-btn req-btn--outline req-btn--sm request-summary-sync"
                                         data-url="{% url 'request_summary' d.pk %}" aria-label="Sync summary for {{ d.name }}"
-                                        title="{% if d.ahkina_conversation_id and ahkina_summary_ready %}Sync from Ahkina{% else %}Ahkina summary sync unavailable{% endif %}"
+                                        title="{% if d.ahkina_conversation_id and ahkina_summary_ready %}Sync from Ehkina{% else %}Ehkina summary sync unavailable{% endif %}"
                                         {% if not d.ahkina_conversation_id or not ahkina_summary_ready %}disabled{% endif %}><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
                                 <div class="request-summary-preview">
                                     <button type="button" class="req-btn req-btn--outline req-btn--sm request-summary-toggle" aria-label="Preview summary for {{ d.name }}" aria-controls="request-summary-{{ d.pk }}" aria-expanded="false"><i class="fas fa-eye" aria-hidden="true"></i></button>

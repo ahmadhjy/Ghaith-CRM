@@ -1,17 +1,34 @@
 import json
 from datetime import date, datetime, timezone as utc
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from django.contrib.auth.models import User
+from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
+from requests import Response
 
-from display.models import AhkinaDailyReport, Department, Lead
-from display.services.ahkina import refresh_summary, sync_report
+from display.models import AhkinaDailyReport, AhkinaSummaryRetry, Department, Lead
+from display.services.ahkina import AhkinaError, refresh_summary, sync_report
 from tasks.models import LeadTask
 
 
-@override_settings(AHKINA_WEBHOOK_TOKEN='test-token')
+def vendor_response(status, data, **headers):
+    response = Response()
+    response.status_code = status
+    response._content = json.dumps(data).encode()
+    response.headers.update(headers)
+    response.raw = Mock()
+    return response
+
+
+@override_settings(
+    AHKINA_WEBHOOK_TOKEN='test-token',
+    AHKINA_API_TOKEN='test-egress-token',
+    AHKINA_SUMMARY_URL='https://example.com/conversations/{conversation_id}/summary',
+    AHKINA_REPORTS_URL='https://example.com/reports/daily',
+)
 class AhkinaIntegrationTests(TestCase):
     def setUp(self):
         self.agent = User.objects.create_user(username='agent')
@@ -131,24 +148,93 @@ class AhkinaIntegrationTests(TestCase):
         page = self.client.get(reverse('display_data'), follow=True)
         for text in ('Offer Sent', 'Postponed', 'Third Follow-up', 'https://wa.me/96170123456'):
             self.assertContains(page, text)
-        old = {'conversation_id': 'chat-9', 'summary': 'Old', 'generated_at': '2025-11-20T09:00:00Z'}
+        old = {'status': 'ready', 'conversation_id': 'chat-9', 'summary': 'Old', 'generated_at': '2025-11-20T09:00:00Z'}
         new = old | {'summary': 'Current', 'generated_at': '2025-11-20T10:00:00Z'}
-        with patch('display.services.ahkina.get_json', side_effect=[new, old]):
+        with patch('display.services.ahkina.requests.get', side_effect=[
+            vendor_response(200, new), vendor_response(200, old),
+        ]) as fetch:
             response = self.client.post(reverse('request_summary', args=[lead.pk]))
             self.assertEqual(response.json()['summary'], 'Current')
             refresh_summary(lead)
+        self.assertEqual(fetch.call_args.args, ('https://example.com/conversations/chat-9/summary',))
+        self.assertIsNone(fetch.call_args.kwargs['params'])
+        self.assertEqual(fetch.call_args.kwargs['headers']['Authorization'], 'Bearer test-egress-token')
         lead.refresh_from_db()
         self.assertEqual(lead.chat_summary, 'Current')
 
-    def test_reports_replace_same_day_and_hide_from_agents(self):
+    def test_terminal_pending_summary_is_retried_after_commit(self):
+        self.send()
+        lead = Lead.objects.get()
+        Lead.objects.filter(pk=lead.pk).update(chat_summary='Saved preview')
+        self.client.force_login(self.agent)
+        pending = {'conversation_id': 'chat-9', 'status': 'pending', 'retry_after_seconds': 99}
+        ready = {
+            'conversation_id': 'chat-9', 'status': 'ready',
+            'summary': 'Latest summary', 'generated_at': '2026-01-01T08:00:00Z',
+        }
+        with patch('display.services.ahkina.requests.get', side_effect=[
+            vendor_response(202, pending, **{'Retry-After': '10'}),
+            vendor_response(200, ready),
+        ]) as fetch:
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.post(reverse('request_status', args=[lead.pk]), {'stage': 'done'})
+            self.assertEqual(response.status_code, 200)
+            lead.refresh_from_db()
+            self.assertEqual(lead.request_stage, 'done')
+            self.assertEqual(lead.chat_summary, 'Saved preview')
+            response = self.client.post(reverse('request_summary', args=[lead.pk]))
+            self.assertEqual(response.status_code, 202)
+            self.assertIn(int(response['Retry-After']), range(1, 11))
+            self.assertEqual(fetch.call_count, 1)
+            AhkinaSummaryRetry.objects.filter(lead=lead).update(retry_at=timezone.now())
+            call_command('retry_ahkina_summaries')
+        lead.refresh_from_db()
+        self.assertEqual(lead.chat_summary, 'Latest summary')
+        self.assertFalse(AhkinaSummaryRetry.objects.exists())
+
+    def test_empty_summary_keeps_existing_preview(self):
+        self.send()
+        lead = Lead.objects.get()
+        Lead.objects.filter(pk=lead.pk).update(chat_summary='Saved preview')
+        self.client.force_login(self.agent)
+        with patch('display.services.ahkina.requests.get', return_value=vendor_response(
+            200, {'conversation_id': 'chat-9', 'status': 'empty'},
+        )):
+            response = self.client.post(reverse('request_summary', args=[lead.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'status': 'empty', 'summary': 'Saved preview', 'generated_at': None})
+
+    def test_daily_reports_replace_completed_days_and_hide_from_agents(self):
         day = date(2025, 11, 20)
-        row = {'report': 'Activity', 'label': 'Test metric', 'value': '12'}
-        with patch('display.services.ahkina.get_json', return_value={'date': day.isoformat(), 'metrics': [row]}):
+        line = {
+            'whatsapp_line': '+96176123456', 'new_conversations': 2, 'active_conversations': 4,
+            'customers_who_wrote': 3, 'messages_in': 12, 'messages_out_agent': 9,
+            'messages_out_automation': 0, 'conversations_without_agent_reply': 1,
+            'first_agent_reply_seconds': {'median': 300, 'average': 413.5, 'replied': 2},
+        }
+        report = {'date': day.isoformat(), 'timezone': 'Asia/Beirut', 'complete': True, 'lines': [line]}
+        updated = report | {'lines': [line | {'new_conversations': 3}]}
+        unfinished = report | {'complete': False}
+        with patch('display.services.ahkina.requests.get', side_effect=[
+            vendor_response(200, report), vendor_response(200, updated), vendor_response(200, unfinished),
+        ]) as fetch:
             sync_report(day)
             sync_report(day)
+            with self.assertRaisesMessage(AhkinaError, 'has not finalized'):
+                sync_report(day)
+        self.assertEqual(fetch.call_args.args, ('https://example.com/reports/daily',))
+        self.assertEqual(fetch.call_args.kwargs['params'], {'date': '2025-11-20'})
         self.assertEqual(AhkinaDailyReport.objects.count(), 1)
+        metrics = AhkinaDailyReport.objects.get(date=day).metrics
+        self.assertEqual(len(metrics), 10)
+        self.assertEqual(metrics[0]['value'], '3')
+        self.assertIn(
+            {'report': 'First agent reply', 'label': 'Average reply time', 'value': '413.5',
+             'unit': 'seconds', 'channel': 'WhatsApp', 'line': '+96176123456'},
+            metrics,
+        )
         params = {'date_from': day.isoformat(), 'date_to': day.isoformat()}
         self.client.force_login(self.agent)
-        self.assertNotContains(self.client.get(reverse('stats_dashboard'), params), 'Test metric')
+        self.assertNotContains(self.client.get(reverse('stats_dashboard'), params), 'Average reply time')
         self.client.force_login(User.objects.create_user(username='sara'))
-        self.assertContains(self.client.get(reverse('stats_dashboard'), params), 'Test metric')
+        self.assertContains(self.client.get(reverse('stats_dashboard'), params), 'Average reply time')
