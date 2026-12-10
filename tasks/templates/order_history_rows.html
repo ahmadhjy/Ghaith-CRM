@@ -6,7 +6,7 @@
             <tr>
                 <td data-label="Order"><a href="{% url 'edit_lead_tasks' order.pk %}">#{{ order.pk }}</a></td>
                 <td data-label="Created">{{ order.created_at|date:"j M Y"|default:"—" }}</td>
-                <td data-label="Destination">{{ order.lead.destination|default:"—" }}</td>
+                <td data-label="Destination">{{ order.lead.requested_destinations|join:", "|default:"—" }}</td>
                 <td data-label="Travel date">{{ order.travel_date|date:"j M Y"|default:"—" }}</td>
                 <td data-label="Status">{{ order.get_status_display }}</td>
                 <td data-label="Assigned">{{ order.assigned_to.username }}</td>

@@ -101,16 +101,28 @@ def save_invoice_from_post(request, leadtask):
     """Save leadtask, lead selling, services, and optional refund payment."""
     old_status = leadtask.status
     form = LeadTaskForm(request.POST, instance=leadtask)
-    if not form.is_valid():
+    order_valid = form.is_valid()
+    destinations_valid = form.destinations.is_valid()
+    if not (order_valid and destinations_valid):
         return None, form
 
     updated = form.save()
-    lead = updated.lead
+    lead = form.destinations.save(commit=False)
     lead.finalization_notes = form.cleaned_data.get('finalization_notes', '') or ''
 
     selling = request.POST.get('lead_selling_price', '').strip()
     if selling or 'lead_selling_price' in request.POST:
         lead.selling_price = selling
+
+    for field, attr in (
+        ('lead_name', 'name'),
+        ('lead_phone', 'phone'),
+        ('lead_channel', 'channel'),
+        ('lead_special_request', 'special_request'),
+    ):
+        val = request.POST.get(field)
+        if val is not None:
+            setattr(lead, attr, val.strip())
     lead.save()
 
     from display.passengers import save_lead_passengers
@@ -130,20 +142,6 @@ def save_invoice_from_post(request, leadtask):
             updated.save(update_fields=['passport_expiry_date'])
         except ValueError:
             pass
-
-    lead.save()
-
-    for field, attr in (
-        ('lead_name', 'name'),
-        ('lead_phone', 'phone'),
-        ('lead_channel', 'channel'),
-        ('lead_destination', 'destination'),
-        ('lead_special_request', 'special_request'),
-    ):
-        val = request.POST.get(field)
-        if val is not None:
-            setattr(lead, attr, val.strip())
-    lead.save()
 
     prefix = 'service_'
     seen_ids = set()

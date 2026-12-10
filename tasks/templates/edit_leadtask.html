@@ -19,7 +19,7 @@
             <div class="inv-hero__eyebrow">Invoice #{{ leadid }}</div>
             <h1 class="inv-hero__title">{{ lead.name }}</h1>
             <div class="inv-hero__meta">
-                <span><i class="fas fa-map-marker-alt"></i> {{ lead.destination|default:"—" }}</span>
+                <span><i class="fas fa-map-marker-alt"></i> {{ lead.requested_destinations|join:", "|default:"—" }}</span>
                 <span><i class="fas fa-phone"></i> {{ lead.phone|default:"—" }}</span>
                 <span><i class="fas fa-broadcast-tower"></i> {{ lead.channel|default:"—" }}</span>
             </div>
@@ -144,17 +144,7 @@
                             <label for="lead_channel_input">Channel</label>
                             <input type="text" name="lead_channel" id="lead_channel_input" class="form-control" value="{{ lead.channel|default:'' }}" placeholder="e.g. Instagram, Referral">
                         </div>
-                        <div class="inv-field">
-                            <label for="lead_destination_input">Destination</label>
-                            <select name="lead_destination" id="lead_destination_input" class="form-control">
-                                {% for value, label in destination_choices %}
-                                <option value="{{ value }}" {% if lead.destination == value %}selected{% endif %}>{{ label }}</option>
-                                {% endfor %}
-                                {% if lead.destination and lead.destination not in predefined_destination_values %}
-                                <option value="{{ lead.destination }}" selected>{{ lead.destination }} (existing)</option>
-                                {% endif %}
-                            </select>
-                        </div>
+                        {% include 'shared/request_destinations.html' with form=form.destinations destination_field_class='inv-field' %}
                     </div>
 
                     <div class="inv-passengers-panel">

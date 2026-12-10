@@ -108,7 +108,7 @@
                             {% endif %}
                             {% endwith %}
                         </td>
-                        <td data-label="Destination">{{ lead_task.lead.destination|default:"—" }}</td>
+                        <td data-label="Destination">{{ lead_task.lead.requested_destinations|join:", "|default:"—" }}</td>
                         <td data-label="Travel date">{{ lead_task.travel_date|date:"j M Y"|default:"—" }}</td>
                         <td data-label="Status"><span class="req-status-pill req-status-pill--{{ lead_task.status }}">{{ lead_task.status }}</span></td>
                         <td data-label="Assigned">{{ lead_task.assigned_to.username }}</td>

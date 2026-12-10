@@ -38,7 +38,7 @@
                     <tr class="{{ d.status }}">
                         <td data-label="Invoice ID">{{ d.pk }}</td>
                         <td data-label="Lead Name"><strong>{{ d.lead.name }}</strong></td>
-                        <td data-label="Destination">{{ d.lead.destination }}</td>
+                        <td data-label="Destination">{{ d.lead.requested_destinations|join:", "|default:"—" }}</td>
                         <td data-label="Status"><span class="req-status-pill req-status-pill--{{ d.status }}">{{ d.status }}</span></td>
                         <td data-label="Finalization Notes">{{ d.lead.finalization_notes|default:"—" }}</td>
                         <td data-label="Action">

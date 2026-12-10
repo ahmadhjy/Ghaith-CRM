@@ -518,11 +518,8 @@ def edit_lead_task(request, pk):
 
     supplier_choices = get_supplier_choices()
     service_choices = get_service_choices()
-    from display.models import get_destination_choices
-    destination_choices = get_destination_choices()
     predefined_supplier_values = [v for v, _ in supplier_choices]
     predefined_service_values = [v for v, _ in service_choices]
-    predefined_destination_values = [v for v, _ in destination_choices if v]
     services_total = services.count()
     services_issued = services.filter(is_checked=True).count()
     services_list = list(services)
@@ -557,8 +554,6 @@ def edit_lead_task(request, pk):
         'predefined_supplier_values': predefined_supplier_values,
         'predefined_services': service_choices,
         'predefined_service_values': predefined_service_values,
-        'destination_choices': destination_choices,
-        'predefined_destination_values': predefined_destination_values,
         'services_total': services_total,
         'services_issued': services_issued,
         'total_net': total_net,
@@ -755,6 +750,7 @@ def current_leadtasks(request):
             Q(lead__name__icontains=search_query) |
             Q(lead__passengers__name__icontains=search_query) |
             Q(lead__destination__icontains=search_query) |
+            Q(lead__additional_destinations__icontains=search_query) |
             Q(lead__phone__icontains=search_query) |
             Q(notes__icontains=search_query) |
             Q(lead__finalization_notes__icontains=search_query) |

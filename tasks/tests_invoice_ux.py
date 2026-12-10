@@ -2,9 +2,10 @@ from datetime import datetime
 
 from django.contrib.auth.models import User
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
-from display.models import Lead
+from display.models import Destination, Lead
 from tasks.models import Attachment, LeadTask, Payment, Service
 from tasks.datetime_safety import services_for_client_pdf, services_for_leadtask
 
@@ -66,6 +67,38 @@ class InvoiceInlineActionsTests(TestCase):
         self.service.refresh_from_db()
         self.assertTrue(self.service.send_to_client)
         self.assertTrue(self.service.is_checked)
+
+    def test_order_editor_saves_and_shows_multiple_destinations(self):
+        for name in ('Bali', 'Istanbul', 'Paris'):
+            Destination.objects.get_or_create(name=name)
+        path = reverse('edit_lead_tasks', args=[self.order.pk])
+        page = self.client.get(path)
+        self.assertContains(page, 'Primary destination')
+        self.assertContains(page, 'Additional destinations')
+
+        data = self.invoice_data([(self.service, 1)])
+        data.update({
+            'lead_destination': 'Bali',
+            'lead_additional_destinations_present': '1',
+            'lead_additional_destinations': ['Istanbul', 'Bali', 'Paris'],
+        })
+        self.assertRedirects(self.client.post(path, data), path)
+        lead = self.order.lead
+        lead.refresh_from_db()
+        self.assertEqual(lead.requested_destinations, ['Bali', 'Istanbul', 'Paris'])
+        self.assertContains(self.client.get(path), 'Bali, Istanbul, Paris')
+        self.assertContains(self.client.get(reverse('current_lead_tasks'), {'search': 'Paris'}), lead.name)
+
+        # A form opened before the picker shipped still posts only the primary destination.
+        older_post = self.invoice_data([(self.service, 1)]) | {'lead_destination': 'Bali'}
+        self.assertRedirects(self.client.post(path, older_post), path)
+        lead.refresh_from_db()
+        self.assertEqual(lead.additional_destinations, ['Istanbul', 'Paris'])
+
+        data.pop('lead_additional_destinations')
+        self.assertRedirects(self.client.post(path, data), path)
+        lead.refresh_from_db()
+        self.assertEqual(lead.requested_destinations, ['Bali'])
 
     def test_new_service_can_be_reordered_before_existing_service(self):
         data = self.invoice_data([(self.service, 2)])

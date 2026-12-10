@@ -1,4 +1,6 @@
 from django import forms
+from display.forms import LeadDestinationForm
+from display.models import Lead
 from .models import Task, LeadTask, Payment, Attachment, Service, TaskAttachment, Supplier
 
 
@@ -21,6 +23,16 @@ class PaymentForm(forms.ModelForm):
         widgets = {
             'date': forms.DateTimeInput(attrs={'type': 'date'}),
         }
+
+
+class OrderDestinationForm(LeadDestinationForm):
+    class Meta:
+        model = Lead
+        fields = ['destination', 'additional_destinations']
+
+    def add_prefix(self, field_name):
+        # Preserve the existing lead_destination field name on saved order forms.
+        return f'lead_{field_name}'
 
 
 class LeadTaskForm(forms.ModelForm):
@@ -47,6 +59,9 @@ class LeadTaskForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if self.instance and getattr(self.instance, 'pk', None) and getattr(self.instance, 'lead_id', None):
             self.fields['finalization_notes'].initial = self.instance.lead.finalization_notes or ''
+            self.destinations = OrderDestinationForm(
+                self.data if self.is_bound else None, instance=self.instance.lead,
+            )
 
 
 class ServiceForm(forms.ModelForm):

@@ -1,4 +1,4 @@
-<div class="req-field">
+<div class="{{ destination_field_class|default:'req-field' }}">
     {{ form.destination.label_tag }}
     {{ form.destination }}
     {{ form.destination.errors }}
