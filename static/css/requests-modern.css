@@ -653,6 +653,38 @@ body.req-page {
 
 .req-field textarea { min-height: 88px; resize: vertical; }
 
+.req-destination-picker {
+  border: 1px solid var(--req-border);
+  border-radius: var(--req-radius-sm);
+  padding: .55rem .8rem;
+}
+
+.req-destination-picker summary {
+  cursor: pointer;
+  font-size: .9rem;
+  font-weight: 650;
+}
+
+.req-destination-options {
+  max-height: 12rem;
+  overflow-y: auto;
+  margin-top: .5rem;
+}
+
+.req-destination-options label {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding-block: .25rem;
+  font-size: .875rem;
+  text-transform: none;
+}
+
+.req-destination-options input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+
 /* Lead info banner */
 .req-lead-banner {
   display: flex;

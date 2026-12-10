@@ -6,7 +6,7 @@
             <tr>
                 <td data-label="Request">#{{ lead.pk }} {{ lead.name }}</td>
                 <td data-label="Created">{{ lead.created_at|date:"j M Y" }}</td>
-                <td data-label="Destination">{{ lead.destination|default:"—" }}</td>
+                <td data-label="Destination">{{ lead.requested_destinations|join:", "|default:"—" }}</td>
                 <td data-label="Status">{% if lead.request_stage == 'sold' %}Sold{% elif lead.request_stage == 'lost' %}Lost{% else %}{{ lead.get_status_display }}{% endif %}{% if lead.is_archived %} (Archived){% endif %}</td>
             </tr>
             {% empty %}

@@ -1,6 +1,6 @@
 # Ghaith CRM | Messaging integration
 
-Technical handoff for Ehkina · Updated 8 December 2026
+Technical handoff for Ehkina · Updated 10 December 2026
 
 ## 1. Integration overview
 
@@ -34,20 +34,19 @@ Ehkina connects and screens WhatsApp, Facebook and Instagram conversations. Ghai
   "customer_phone": "+96170123456",
   "country_code": "+961",
   "customer_name": "Example Customer",
-  "assigned_agent_id": "agent-42",
   "destination": "Dubai"
 }
 ```
 
 - Required on all events: `event_id`, `event`, `conversation_id`, `occurred_at`, `channel`. Channel values are `whatsapp`, `facebook`, or `instagram`. Include `whatsapp_line` on every WhatsApp event.
 - Send `conversation.started` once for a new conversation and `message.created` live for every inbound message and outbound reply, including the first message. Message events need `direction` (`incoming` or `outgoing`). Outgoing events also need `actor` (`agent` or `automation`). Automation does not count as an agent reply.
-- For the first delivery on a conversation, include the mapped `assigned_agent_id` and, for WhatsApp, `customer_phone`. Use international +digits for both numbers and an ISO 8601 event timestamp with an offset. Customer name, country calling code, and travel destination are optional. All supplied values are strings.
+- For the first WhatsApp delivery on a conversation, include `customer_phone` alongside the receiving `whatsapp_line`. WhatsApp routing uses the receiving line, and `assigned_agent_id` can be omitted. For Facebook and Instagram, include the mapped `assigned_agent_id` on the first delivery. Use international +digits for both numbers and an ISO 8601 event timestamp with an offset. Customer name, country calling code, and travel destination are optional. All supplied values are strings.
 
 ## 3. Event handling and assignment
 
 Keep `conversation_id` stable across deliveries and globally unique across the connected channels and lines. If your IDs are only unique per channel or line, namespace them consistently. Keep `event_id` stable when retrying. Both IDs support up to 128 characters.
 
-Ghaith maps `assigned_agent_id` to a CRM user whose active department is used on lead creation. The receiving WhatsApp line is stored with the lead. The optional destination seeds the lead on creation. Later messages update the relevant activity timestamp while assignment, destination and sales status are managed in the CRM. A first message can create a lead if it arrives ahead of the conversation-start event and includes the required creation fields.
+Ghaith maps `whatsapp_line` to the salesperson's **Ehkina WhatsApp numbers** in Django Admin. For Facebook and Instagram it maps `assigned_agent_id` to the CRM profile. The CRM uses the matched user's active department and stores the receiving WhatsApp line with the lead. The optional destination seeds the lead on creation. Later messages update the relevant activity timestamp while assignment, destination and sales status are managed in the CRM. A first message can create a lead if it arrives ahead of the conversation-start event and includes the required creation fields.
 
 Duplicate deliveries resolve to the same lead, and older events cannot move activity timestamps backward. A new lead returns HTTP 201 and a repeat or update returns HTTP 200.
 
@@ -57,7 +56,7 @@ Duplicate deliveries resolve to the same lead, and older events cannot move acti
 
 - **400 / 413** · Invalid JSON or body exceeds 64 KiB. Correct the request before resending. Send metadata only. Message bodies and media are unnecessary.
 - **401** · Check the Ghaith-issued bearer token.
-- **422** · Check field validation or the agent mapping. Coordinate unresolved mappings with Ghaith, then replay.
+- **422** · Check field validation, the receiving-line mapping, or the agent mapping for Facebook and Instagram. Coordinate unresolved mappings with Ghaith, then replay.
 - **5xx / timeout** · Retry with exponential backoff and the same identifiers. Ghaith may return 503 while the inbound credential is being configured.
 
 For the pilot, please test one inbound message, one agent reply, an automated outbound message, a repeated delivery and an older delivery. Compare the time shown for each activity in both systems.
@@ -124,6 +123,8 @@ AHKINA_REPORTS_URL = "https://app.ehkina.com/api/integrations/v1/reports/daily"
 ```
 
 Apply migrations and reload the app. Keep the API token in the server configuration.
+
+For the production webhook, open **Django Admin → Users → salesperson → Ehkina WhatsApp numbers** and add each of their receiving lines in international format. In **CRM profile**, select an active department and enable **Receives lead assignments**. Each number belongs to one active, non-pilot CRM user. Set a separate `AHKINA_WEBHOOK_TOKEN` in the server configuration and share it privately with Ehkina for production webhook deliveries.
 
 - Run `python manage.py retry_ahkina_summaries --watch` in a supervised background task so pending summaries can complete after the agent leaves Requests. Run the same command without `--watch` to process currently due retries once.
 - Schedule `python manage.py sync_ahkina_reports` once a day after 00:05 Beirut time. To import a particular completed day, pass `--date YYYY-MM-DD`.

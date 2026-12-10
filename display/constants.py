@@ -38,6 +38,8 @@ LEAD_STATUS_API_VALUES = {
     "done",
 }
 
+EHKINA_PHONE_PATTERN = r'\A\+[1-9][0-9]{6,14}\Z'
+
 LEAD_STATUS_API_LABELS = {
     "onhold": "On Hold",
     "processing": "Processing",

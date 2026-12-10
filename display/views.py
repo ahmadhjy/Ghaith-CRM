@@ -285,7 +285,7 @@ def display_attached_files(request, pk):
 @login_required(login_url="/login/")
 def edit_model(request, pk):
     instance = Lead.objects.get(pk=pk)
-    if instance.status == "onhold" or instance.status == "followup" or instance.status == "processing" or instance.status == "done":
+    if instance.status in {'onhold', 'processing', 'followup', 'followup_first', 'followup_second', 'followup_third', 'done'}:
         return redirect('qualify_lead', lead_id=pk)
     if instance.status == "negotiation":
         return redirect('deal_lead', lead_id=pk)
@@ -367,6 +367,7 @@ def display_data(request):
             Q(name__icontains=search_query) |
             Q(passengers__name__icontains=search_query) |
             Q(destination__icontains=search_query) |
+            Q(additional_destinations__icontains=search_query) |
             Q(phone__icontains=search_query) |
             Q(finalization_notes__icontains=search_query) |
             Q(chat_summary__icontains=search_query) |
@@ -428,6 +429,7 @@ def display_archived(request):
             Q(name__icontains=search_query) |
             Q(passengers__name__icontains=search_query) |
             Q(destination__icontains=search_query) |
+            Q(additional_destinations__icontains=search_query) |
             Q(phone__icontains=search_query) |
             Q(finalization_notes__icontains=search_query) |
             Q(chat_summary__icontains=search_query) |

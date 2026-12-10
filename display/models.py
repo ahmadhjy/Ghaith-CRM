@@ -1,8 +1,9 @@
 from django.db import models
 from django.contrib.auth.models import User
+from django.core.validators import RegexValidator
 from tasks.models import LeadTask
 from django.utils import timezone
-from display.constants import LEAD_STATUS_API_LABELS
+from display.constants import EHKINA_PHONE_PATTERN, LEAD_STATUS_API_LABELS
 import re
 
 class Attachment(models.Model):
@@ -71,6 +72,18 @@ class CrmUserProfile(models.Model):
     def __str__(self):
         dept = self.department.name if self.department_id else "No department"
         return f"{self.user.username} — {dept}"
+
+
+class EhkinaWhatsAppLine(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='ehkina_whatsapp_lines')
+    number = models.CharField(
+        'WhatsApp Business number', max_length=16, unique=True,
+        validators=[RegexValidator(EHKINA_PHONE_PATTERN, 'Enter the international number as + followed by digits.')],
+        help_text='The connected number that receives messages, e.g. +96170123456.',
+    )
+
+    def __str__(self):
+        return self.number
 
 
 class SophiaSyncState(models.Model):
@@ -195,6 +208,7 @@ class Lead(models.Model):
         ),
     )
     destination = models.CharField(max_length=200, blank=True)
+    additional_destinations = models.JSONField(default=list, blank=True)
     last_customer_message_at = models.DateTimeField(
         null=True,
         blank=True,
@@ -288,6 +302,10 @@ class Lead(models.Model):
                     status="onhold"
                 )
         super(Lead, self).save(*args, **kwargs)
+
+    @property
+    def requested_destinations(self):
+        return list(dict.fromkeys(filter(None, (self.destination, *self.additional_destinations))))
 
     @property
     def request_stage(self):

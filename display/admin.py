@@ -6,6 +6,7 @@ from django.db.models import Q, Sum
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.models import User
 from accounts_core.models import UserProfile
+from .models import EhkinaWhatsAppLine
 
 class IsOverdueFilter(admin.SimpleListFilter):
     title = 'overdue'
@@ -144,6 +145,12 @@ class CrmUserProfileInline(admin.StackedInline):
     verbose_name_plural = 'CRM profile'
     fields = ('department', 'receives_lead_assignments', 'sophia_agent_id', 'ahkina_agent_id', 'ehkina_pilot')
 
+
+class EhkinaWhatsAppLineInline(admin.TabularInline):
+    model = EhkinaWhatsAppLine
+    extra = 1
+    verbose_name_plural = 'Ehkina WhatsApp numbers'
+
 class DailyReportAdmin(admin.ModelAdmin):
     search_fields = ['user__username', 'date']
     list_display = ['user', 'date', 'created_at']
@@ -219,7 +226,9 @@ class UserProfileInline(admin.StackedInline):
 
 
 class CustomUserAdmin(UserAdmin):
-    inlines = list(getattr(UserAdmin, 'inlines', ()) or ()) + [UserProfileInline, CrmUserProfileInline]
+    inlines = list(getattr(UserAdmin, 'inlines', ()) or ()) + [
+        UserProfileInline, CrmUserProfileInline, EhkinaWhatsAppLineInline,
+    ]
     list_display = UserAdmin.list_display + ('is_sales', 'administration')
     list_filter = UserAdmin.list_filter + ('is_sales', 'administration')
     fieldsets = UserAdmin.fieldsets + (

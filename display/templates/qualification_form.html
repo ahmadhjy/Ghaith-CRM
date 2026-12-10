@@ -22,7 +22,7 @@
 
     <div class="req-lead-banner">
         <div class="req-lead-banner__item"><i class="fas fa-phone"></i><strong>Phone</strong> {{ lead.phone }}</div>
-        <div class="req-lead-banner__item"><i class="fas fa-map-marker-alt"></i><strong>Destination</strong> {{ lead.destination|default:"—" }}</div>
+        <div class="req-lead-banner__item"><i class="fas fa-map-marker-alt"></i><strong>Destinations</strong> {{ lead.requested_destinations|join:", "|default:"—" }}</div>
         {% if lead.whatsapp_received_on %}
         <div class="req-lead-banner__item"><i class="fab fa-whatsapp"></i><strong>Received on</strong> {{ lead.whatsapp_received_on }}</div>
         {% endif %}
@@ -52,10 +52,7 @@
                     <div class="req-field req-field--full">
                         {% include 'shared/passengers_field.html' with lead=lead %}
                     </div>
-                    <div class="req-field">
-                        <label for="id_destination">Destination</label>
-                        {{ form.destination }}
-                    </div>
+                    {% include 'shared/request_destinations.html' %}
                     <div class="req-field">
                         <label for="id_assigned_to">Assigned To</label>
                         {{ form.assigned_to }}

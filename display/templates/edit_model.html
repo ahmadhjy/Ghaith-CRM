@@ -76,7 +76,7 @@
                     <div class="req-field req-field--full">{% include 'shared/passengers_field.html' with lead=lead %}</div>
                     <div class="req-field"><label for="id_phone">Phone</label>{{ form.phone }}</div>
                     <div class="req-field"><label for="id_channel">Channel</label>{{ form.channel }}</div>
-                    <div class="req-field"><label for="id_destination">Destination</label>{{ form.destination }}</div>
+                    {% include 'shared/request_destinations.html' %}
                     <div class="req-field req-field--full"><label for="id_special_request">Request Details</label>{{ form.special_request }}</div>
                 </div>
             </div>

@@ -80,7 +80,7 @@
                 <thead>
                     <tr>
                         <th>Name</th>
-                        <th>Destination</th>
+                        <th>Destinations</th>
                         <th>Department</th>
                         <th>WhatsApp Line</th>
                         <th>Last Customer Msg</th>
@@ -95,7 +95,7 @@
                     {% for d in data %}
                     <tr class="{% if d.is_overdue %}overdue-lead{% elif d.sold %}sold{% elif d.lost %}lost{% else %}{{ d.status }}{% endif %}">
                         <td data-label="Name"><strong>{% if d.whatsapp_chat_url %}<a href="{{ d.whatsapp_chat_url }}" target="_blank" rel="noopener noreferrer">{{ d.name }}</a>{% else %}{{ d.name }}{% endif %}</strong></td>
-                        <td data-label="Destination">{{ d.destination|default:"—" }}</td>
+                        <td data-label="Destinations">{{ d.requested_destinations|join:", "|default:"—" }}</td>
                         <td data-label="Department">{% if d.department %}{{ d.department.name }}{% else %}—{% endif %}</td>
                         <td data-label="WhatsApp Line">{{ d.whatsapp_received_on|default:"—" }}</td>
                         <td data-label="Last Customer Msg">{% if d.last_customer_message_at %}{{ d.last_customer_message_at|date:"j M Y, H:i" }}{% else %}—{% endif %}</td>

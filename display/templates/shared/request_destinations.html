@@ -1,0 +1,17 @@
+<div class="req-field">
+    {{ form.destination.label_tag }}
+    {{ form.destination }}
+    {{ form.destination.errors }}
+    <input type="hidden" name="{{ form.additional_destinations.html_name }}_present" value="1">
+    <details class="req-destination-picker"{% if form.additional_destinations.errors %} open{% endif %}>
+        <summary>Additional destinations{% if form.additional_destinations.value %} ({{ form.additional_destinations.value|length }}){% endif %}</summary>
+        {{ form.additional_destinations.errors }}
+        <div class="req-destination-options">
+            {% for option in form.additional_destinations %}
+                {{ option }}
+            {% empty %}
+                No catalog destinations available.
+            {% endfor %}
+        </div>
+    </details>
+</div>

@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 from requests import Response
 
-from display.models import AhkinaDailyReport, AhkinaSummaryRetry, Department, Lead
+from display.models import AhkinaDailyReport, AhkinaSummaryRetry, Department, EhkinaWhatsAppLine, Lead
 from display.services.ahkina import AhkinaError, refresh_summary, sync_report
 from tasks.models import LeadTask
 
@@ -36,6 +36,7 @@ class AhkinaIntegrationTests(TestCase):
         profile.department = Department.objects.get(code='reservation')
         profile.ahkina_agent_id = 'agent-7'
         profile.save()
+        EhkinaWhatsAppLine.objects.create(user=self.agent, number='+96176123456')
         self.payload = {
             'event_id': 'event-1',
             'conversation_id': 'chat-9',
@@ -45,7 +46,6 @@ class AhkinaIntegrationTests(TestCase):
             'whatsapp_line': '+96176123456',
             'customer_phone': '+96170123456',
             'customer_name': 'Customer',
-            'assigned_agent_id': 'agent-7',
             'destination': 'Bali',
         }
 
@@ -76,9 +76,50 @@ class AhkinaIntegrationTests(TestCase):
         self.assertEqual(lead.destination, 'Edited in CRM')
         self.assertEqual(lead.status, 'followup_first')
 
-    def test_unknown_agent_has_no_side_effects(self):
-        self.assertEqual(self.send(assigned_agent_id='unknown').status_code, 422)
+    def test_unmapped_whatsapp_line_has_no_agent_id_fallback(self):
+        self.assertEqual(self.send(whatsapp_line='+96176111111', assigned_agent_id='agent-7').status_code, 422)
         self.assertFalse(Lead.objects.exists())
+
+    def test_whatsapp_lines_route_to_their_configured_owners(self):
+        other = User.objects.create_user(username='other-agent')
+        profile = other.crm_profile
+        profile.department = self.agent.crm_profile.department
+        profile.save()
+        line = EhkinaWhatsAppLine.objects.create(user=other, number='+96176111111').number
+        second_line = EhkinaWhatsAppLine.objects.create(user=other, number='+96176122222').number
+
+        self.assertEqual(self.send().status_code, 201)
+        result = self.send(
+            whatsapp_line=line, assigned_agent_id='agent-7',
+            conversation_id='other-chat', event_id='other-start',
+        )
+        self.assertEqual(result.status_code, 201)
+        lead = Lead.objects.get(pk=result.json()['lead_id'])
+        self.assertEqual(lead.assigned_to, other)
+        self.assertEqual(lead.department, profile.department)
+        self.assertEqual(lead.whatsapp_received_on, line)
+        self.assertEqual(self.send(conversation_id='other-chat').status_code, 422)
+        result = self.send(whatsapp_line=second_line, conversation_id='second-line-chat')
+        self.assertEqual(result.status_code, 201)
+        self.assertEqual(Lead.objects.get(pk=result.json()['lead_id']).assigned_to, other)
+
+        profile.receives_lead_assignments = False
+        profile.save()
+        self.assertEqual(self.send(
+            whatsapp_line=line, conversation_id='new-other-chat',
+        ).status_code, 422)
+
+    def test_non_whatsapp_channel_can_still_route_by_agent_id(self):
+        response = self.send(channel='instagram', whatsapp_line='', assigned_agent_id='agent-7')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Lead.objects.get().assigned_to, self.agent)
+
+    def test_salesperson_admin_exposes_the_whatsapp_line_mapping(self):
+        self.client.force_login(User.objects.create_superuser(username='admin'))
+        page = self.client.get(reverse('admin:auth_user_change', args=[self.agent.pk]))
+        self.assertContains(page, 'Ehkina WhatsApp numbers')
+        self.assertContains(page, 'ehkina_whatsapp_lines-0-number')
+        self.assertContains(page, '+96176123456')
 
     def test_returning_requests_are_reviewed_separately_from_webhook_retries(self):
         other = User.objects.create_user(username='other-agent')
@@ -126,7 +167,6 @@ class AhkinaIntegrationTests(TestCase):
         profile.save()
         self.assertEqual(self.send(token='pilot-test-token', conversation_id='private-chat').status_code, 422)
         self.assertEqual(self.send(token='pilot-test-token', whatsapp_line='+96176111111').status_code, 422)
-        del self.payload['assigned_agent_id']
         result = self.send(token='pilot-test-token', customer_name='Pilot inquiry')
         self.assertEqual(result.status_code, 201)
         self.assertEqual(self.send(

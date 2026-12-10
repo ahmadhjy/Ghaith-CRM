@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
+from display.constants import EHKINA_PHONE_PATTERN
 from display.lead_errors import LeadSyncError
 from display.models import CrmUserProfile, Lead
 from display.request_review import requests_with_review_state
@@ -34,11 +35,11 @@ class ConversationEvent(forms.Form):
     direction = forms.ChoiceField(choices=[(key, key) for key in ACTIVITY_FIELDS], required=False)
     actor = forms.ChoiceField(choices=[('agent', ''), ('automation', '')], required=False)
     customer_name = forms.CharField(max_length=100, required=False)
-    customer_phone = forms.RegexField(r'\A\+[1-9][0-9]{6,14}\Z', required=False)
+    customer_phone = forms.RegexField(EHKINA_PHONE_PATTERN, required=False)
     country_code = forms.RegexField(r'\A\+[1-9][0-9]{0,2}\Z', required=False)
     assigned_agent_id = forms.CharField(max_length=128, required=False)
     channel = forms.ChoiceField(choices=[(key, key) for key in CHANNELS])
-    whatsapp_line = forms.RegexField(r'\A\+[1-9][0-9]{6,14}\Z', required=False)
+    whatsapp_line = forms.RegexField(EHKINA_PHONE_PATTERN, required=False)
     destination = forms.CharField(max_length=200, required=False)
 
     def clean(self):
@@ -64,25 +65,36 @@ class ConversationEvent(forms.Form):
 
 def apply_conversation_event(data, *, pilot_profile=None):
     pilot = pilot_profile is not None
+    whatsapp = data['channel'] == 'whatsapp'
+    line = data['whatsapp_line']
     conversation_id = data['conversation_id']
     lead = Lead.objects.select_for_update().filter(ahkina_conversation_id=conversation_id).first()
     created = lead is None
     if lead and lead.is_ehkina_pilot != pilot:
         raise ValueError('Conversation belongs to a different integration scope.')
     if lead and pilot and (
-        lead.assigned_to_id != pilot_profile.user_id or lead.whatsapp_received_on != data['whatsapp_line']
+        lead.assigned_to_id != pilot_profile.user_id or lead.whatsapp_received_on != line
     ):
         raise ValueError('Conversation is outside the configured pilot account and line.')
+    if lead and whatsapp and lead.whatsapp_received_on and lead.whatsapp_received_on != line:
+        raise ValueError('This conversation is already linked to a different WhatsApp line.')
     if created:
         profile = pilot_profile
-        if not pilot and data['assigned_agent_id']:
-            profile = CrmUserProfile.objects.select_related('department').filter(
-                ahkina_agent_id=data['assigned_agent_id'], ehkina_pilot=False,
+        if not pilot:
+            eligible = CrmUserProfile.objects.filter(
+                ehkina_pilot=False,
                 receives_lead_assignments=True, user__is_active=True, department__is_active=True,
-            ).first()
-        if not profile:
-            raise ValueError('Map the assigned agent to an active CRM user and department first.')
-        if data['channel'] == 'whatsapp' and not data['customer_phone']:
+            )
+            if whatsapp:
+                profile = eligible.filter(user__ehkina_whatsapp_lines__number=line).first()
+                if profile is None:
+                    raise ValueError('Map this WhatsApp line to an active CRM user and department first.')
+            else:
+                if data['assigned_agent_id']:
+                    profile = eligible.filter(ahkina_agent_id=data['assigned_agent_id']).first()
+                if profile is None:
+                    raise ValueError('Map the assigned agent to an active CRM user and department first.')
+        if whatsapp and not data['customer_phone']:
             raise ValueError('A WhatsApp customer phone is required to create the lead.')
         phone = data['customer_phone']
         country_code = data['country_code'] or ('+961' if phone.startswith('+961') else '')
@@ -91,8 +103,8 @@ def apply_conversation_event(data, *, pilot_profile=None):
             is_ehkina_pilot=pilot,
             name=data['customer_name'] or data['customer_phone'] or 'Social inquiry',
             country_code=country_code, phone=phone, channel=CHANNELS[data['channel']],
-            whatsapp_received_on=data['whatsapp_line'], destination=data['destination'],
-            assigned_to_id=profile.user_id, department=profile.department,
+            whatsapp_received_on=line, destination=data['destination'],
+            assigned_to_id=profile.user_id, department_id=profile.department_id,
         )
     if data['event'] == 'message.created' and data['actor'] != 'automation':
         field = ACTIVITY_FIELDS[data['direction']]

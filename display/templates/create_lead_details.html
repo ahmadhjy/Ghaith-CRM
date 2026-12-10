@@ -26,10 +26,14 @@
             <div class="req-card__body">
                 <div class="req-grid req-grid--2">
                     {% for field in form %}
+                    {% if field.name == 'destination' %}
+                    {% include 'shared/request_destinations.html' %}
+                    {% elif field.name != 'additional_destinations' %}
                     <div class="req-field">
                         <label for="{{ field.id_for_label }}">{{ field.label }}</label>
                         {{ field }}
                     </div>
+                    {% endif %}
                     {% endfor %}
                 </div>
             </div>

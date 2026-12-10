@@ -2,18 +2,42 @@ from django import forms
 from .models import Lead, Attachment, DailyReport, Offer, Department, get_destination_choices
 
 
-def _destination_field(**widget_attrs):
-    attrs = {"class": "form-control"}
-    attrs.update(widget_attrs)
-    return forms.CharField(required=False, widget=forms.Select(attrs=attrs, choices=get_destination_choices()))
+class LeadDestinationForm(forms.ModelForm):
+    additional_destinations = forms.MultipleChoiceField(
+        label='Additional destinations', required=False, widget=forms.CheckboxSelectMultiple,
+    )
 
-class CreateLeadForm(forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        choices = dict(get_destination_choices())
+        for name in self.instance.requested_destinations:
+            choices.setdefault(name, name)
+        self.fields['destination'].label = 'Primary destination'
+        self.fields['destination'].widget = forms.Select(attrs={'class': 'form-control'}, choices=choices.items())
+        self.fields['additional_destinations'].choices = [(name, label) for name, label in choices.items() if name]
+
+    def clean(self):
+        data = super().clean()
+        if 'destination' in data and 'additional_destinations' in data:
+            primary = data['destination'] if self.add_prefix('destination') in self.data else self.instance.destination
+            extras = data['additional_destinations']
+            if (self.add_prefix('additional_destinations') not in self.data
+                    and self.add_prefix('additional_destinations_present') not in self.data):
+                extras = self.instance.additional_destinations
+            if not primary and extras:
+                primary, *extras = extras
+            data['destination'] = primary
+            data['additional_destinations'] = list(dict.fromkeys(name for name in extras if name != primary))
+        return data
+
+
+class CreateLeadForm(LeadDestinationForm):
     class Meta:
         model = Lead
         fields = [
             'name', 'country_code', 'phone', 'email', 'channel',
             'whatsapp_received_on', 'department', 'chat_summary',
-            'assigned_to', 'takeover', 'destination', 'type_of_service',
+            'assigned_to', 'takeover', 'destination', 'additional_destinations', 'type_of_service',
         ]
         widgets = {
             'reason_of_travel': forms.Textarea(attrs={'class': 'form-control'}),
@@ -36,14 +60,13 @@ class CreateLeadForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields['department'].queryset = Department.objects.filter(is_active=True).order_by('sort_order', 'name')
         self.fields['department'].required = False
-        self.fields['destination'] = _destination_field()
 
 
-class QualificationForm(forms.ModelForm):
+class QualificationForm(LeadDestinationForm):
     class Meta:
         model = Lead
         fields = [
-            'name', 'destination', 'date_notes',
+            'name', 'destination', 'additional_destinations', 'date_notes',
             'special_request', 'urgent', 'assignment_notes',
             'assigned_to', 'follow_up',
             'why_this_destination',
@@ -63,7 +86,6 @@ class QualificationForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields['department'].queryset = Department.objects.filter(is_active=True).order_by('sort_order', 'name')
         self.fields['department'].required = False
-        self.fields['destination'] = _destination_field()
 
     def save(self, commit=True):
         lead = super().save(commit=False)
@@ -84,10 +106,10 @@ class SendOfferForm(forms.ModelForm):
         model = Lead
         fields = ['name', 'finalization_notes', 'assigned_to', 'offer_details']
 
-class CloseDealForm(forms.ModelForm):
+class CloseDealForm(LeadDestinationForm):
     class Meta:
         model = Lead
-        fields = ['name', 'selling_price', 'net', 'profit', 'sold', 'lost',
+        fields = ['name', 'destination', 'additional_destinations', 'selling_price', 'net', 'profit', 'sold', 'lost',
                   'finalization_notes', 'follow_up']
         widgets = {
             'follow_up': forms.DateInput(attrs={'type': 'date'}),
@@ -96,19 +118,16 @@ class CloseDealForm(forms.ModelForm):
             'profit': forms.TextInput(attrs={'class': 'form-control', 'readonly': 'readonly'}),
         }
 
-class CreateLeadDetailsForm(forms.ModelForm):
+class CreateLeadDetailsForm(LeadDestinationForm):
     class Meta:
         model = Lead
-        fields = ['type_of_service', 'destination', 'pax', 'duration',
+        fields = ['type_of_service', 'destination', 'additional_destinations', 'pax', 'duration',
                   'travel_date_from', 'travel_date_to',
                   'date_notes', 'special_request', 'urgent',
                   'assignment_notes', 'assigned_to']
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields['destination'] = _destination_field()
 
-class LeadForm(forms.ModelForm):
+class LeadForm(LeadDestinationForm):
     class Meta:
         model = Lead
         fields = '__all__'
@@ -126,7 +145,6 @@ class LeadForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['department'].queryset = Department.objects.filter(is_active=True).order_by('sort_order', 'name')
-        self.fields['destination'] = _destination_field()
 
     def save(self, commit=True):
         lead = super().save(commit=False)

@@ -72,10 +72,7 @@
                         <label for="id_channel">Channel</label>
                         {{ form.channel }}
                     </div>
-                    <div class="req-field">
-                        <label for="id_destination">Destination</label>
-                        {{ form.destination }}
-                    </div>
+                    {% include 'shared/request_destinations.html' %}
                     <div class="req-field">
                         <label for="id_assigned_to">Assigned To</label>
                         {{ form.assigned_to }}

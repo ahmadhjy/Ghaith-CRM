@@ -85,7 +85,7 @@
                     {% for d in data %}
                     <tr class="{% if d.is_overdue %}overdue-lead{% elif d.sold %}sold{% elif d.lost %}lost{% else %}{{ d.status }}{% endif %}">
                         <td><strong>{{ d.name }}</strong></td>
-                        <td>{{ d.destination|default:"—" }}</td>
+                        <td>{{ d.requested_destinations|join:", "|default:"—" }}</td>
                         <td>{% if d.department %}{{ d.department.name }}{% else %}—{% endif %}</td>
                         <td>{{ d.whatsapp_received_on|default:"—" }}</td>
                         <td><span class="req-status-pill req-status-pill--{{ d.status }}">{{ d.status }}</span></td>

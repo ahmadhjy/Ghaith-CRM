@@ -48,6 +48,7 @@
                         <label for="id_name">Name</label>
                         {{ form.name }}
                     </div>
+                    {% include 'shared/request_destinations.html' %}
                     <div class="req-field req-field--full">
                         {% include 'shared/passengers_field.html' with lead=lead %}
                     </div>
