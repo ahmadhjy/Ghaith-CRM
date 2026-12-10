@@ -23,6 +23,7 @@ from .models import (
 )
 from .passengers import save_lead_passengers
 from .phone_utils import build_full_phone, find_duplicate_leads, local_phone_part
+from .request_review import requests_with_review_state
 from django.db.models import Q
 from datetime import date, datetime
 from dateutil.relativedelta import relativedelta
@@ -298,7 +299,9 @@ def edit_model(request, pk):
 def takeover_list(request):
     search_query = request.GET.get('search', '')
 
-    leads = Lead.objects.filter(takeover=True).select_related('department').order_by('-created_at')
+    candidates = Lead.objects.filter(takeover=True, is_ehkina_pilot=False)
+    leads = requests_with_review_state(candidates).filter(needs_returning_review=False)
+    leads = leads.select_related('department').order_by('-created_at')
 
     if search_query:
         leads = leads.filter(
@@ -324,7 +327,8 @@ def takeover_list(request):
 
 @login_required(login_url="/login/")
 def takeover_lead(request, lead_id):
-    lead = get_object_or_404(Lead, pk=lead_id)
+    candidates = requests_with_review_state(Lead.objects.filter(is_ehkina_pilot=False))
+    lead = get_object_or_404(candidates, pk=lead_id, needs_returning_review=False)
     if request.method == 'POST' or request.method == 'GET':
         lead.assigned_to = request.user
         lead.status = 'processing'
@@ -336,17 +340,18 @@ def takeover_lead(request, lead_id):
 
 @login_required(login_url="/login/")
 def display_data(request):
-    from display.ahkina_views import REQUEST_STAGES
+    from display.ahkina_views import REQUEST_STAGES, requests_for_user
     from display.services.ahkina import configured
 
     status_choices = Lead.STATUS_CHOICES
     selected_status = request.GET.get('status', '')
     search_query = request.GET.get('search', '')
+    pending_review = request.GET.get('review') == 'pending'
 
-    leads = Lead.objects.filter(assigned_to=request.user, is_archived=False).select_related('department').order_by('-created_at')
-    if request.ehkina_pilot:
-        leads = leads.filter(is_ehkina_pilot=True)
-    
+    reviewable = requests_with_review_state(requests_for_user(request))
+    pending_count = reviewable.filter(needs_returning_review=True).count()
+    leads = reviewable.filter(needs_returning_review=pending_review).select_related('department').order_by('-created_at')
+
     if selected_status:
         if selected_status == 'sold':
             leads = leads.filter(sold=True, status='finalized')
@@ -378,9 +383,7 @@ def display_data(request):
     except EmptyPage:
         leads = paginator.page(paginator.num_pages)
 
-    all_leads = Lead.objects.filter(assigned_to=request.user, is_archived=False).exclude(status='done')
-    if request.ehkina_pilot:
-        all_leads = all_leads.filter(is_ehkina_pilot=True)
+    all_leads = reviewable.filter(needs_returning_review=False).exclude(status='done')
     labels = dict(Lead.STATUS_CHOICES)
     status_counts = [
         (stage, labels.get(stage, stage), count)
@@ -404,6 +407,8 @@ def display_data(request):
         'selected_status': selected_status,
         'status_counts': status_counts,
         'page': page,
+        'pending_review': pending_review,
+        'pending_count': pending_count,
         'sold_count': sold_count,
         'lost_count': lost_count
     })

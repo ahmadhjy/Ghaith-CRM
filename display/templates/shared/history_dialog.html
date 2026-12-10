@@ -1,0 +1,10 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'css/history-dialog.css' %}">
+<dialog id="history-dialog" aria-labelledby="history-title">
+    <header class="history-dialog-header">
+        <h2 id="history-title"></h2>
+        <form method="dialog"><button class="req-btn req-btn--outline req-btn--sm" autofocus>Close</button></form>
+    </header>
+    <div id="history-content" aria-live="polite"></div>
+</dialog>
+<script src="{% static 'JS/history-dialog.js' %}" defer></script>

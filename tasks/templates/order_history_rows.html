@@ -1,0 +1,19 @@
+<div class="req-table-wrap">
+    <table class="req-table">
+        <thead><tr><th>Order</th><th>Created</th><th>Destination</th><th>Travel date</th><th>Status</th><th>Assigned</th></tr></thead>
+        <tbody>
+            {% for order in history %}
+            <tr>
+                <td data-label="Order"><a href="{% url 'edit_lead_tasks' order.pk %}">#{{ order.pk }}</a></td>
+                <td data-label="Created">{{ order.created_at|date:"j M Y"|default:"—" }}</td>
+                <td data-label="Destination">{{ order.lead.destination|default:"—" }}</td>
+                <td data-label="Travel date">{{ order.travel_date|date:"j M Y"|default:"—" }}</td>
+                <td data-label="Status">{{ order.get_status_display }}</td>
+                <td data-label="Assigned">{{ order.assigned_to.username }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6">No other orders found for this client.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

@@ -97,6 +97,26 @@ class LeadTasksListFilterTests(TestCase):
         self.assertIn(self.done.pk, ids)
 
 
+    def test_history_matches_client_across_leads_and_respects_order_visibility(self):
+        other = get_user_model().objects.create_user(username='other-sales')
+        returning = Lead.objects.create(
+            name='Returning client', phone='+96170111222', destination='Istanbul', assigned_to=self.user,
+        )
+        overseas = Lead.objects.create(
+            name='Different client', phone='+120270111222', destination='Unrelated trip', assigned_to=self.user,
+        )
+        previous = LeadTask.objects.create(lead=returning, assigned_to=self.user, status='done')
+        LeadTask.objects.create(lead=returning, assigned_to=other, status='cancelled')
+        LeadTask.objects.create(lead=overseas, assigned_to=self.user, status='done')
+        path = reverse('order_history', args=[self.active.pk])
+        response = self.client.get(path)
+        self.assertEqual(list(response.context['history']), [previous])
+        self.assertContains(response, 'Istanbul')
+        self.assertContains(self.client.get(reverse('current_lead_tasks')), path)
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(path).status_code, 404)
+
+
 class MarkPastTravelServicesIssuedTests(TestCase):
     def setUp(self):
         user_model = get_user_model()

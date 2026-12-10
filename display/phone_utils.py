@@ -7,6 +7,26 @@ def digits_only(value):
     return re.sub(r'\D', '', value or '')
 
 
+def contact_phone_key(country_code, phone):
+    """Full international digits for identity matching across CRM records."""
+    raw = (phone or '').strip()
+    number = digits_only(raw)
+    if not number:
+        return ''
+    if raw.startswith('00'):
+        number = number[2:]
+    elif not raw.startswith('+'):
+        country = digits_only(country_code).removeprefix('00')
+        if not country:
+            return ''
+        if not number.startswith(country) or len(number) - len(country) < 7:
+            number = country + number.lstrip('0')
+    # Older CRM entries sometimes retained Lebanon's domestic trunk prefix.
+    if number.startswith('9610'):
+        number = '961' + number[4:]
+    return number if 7 <= len(number) <= 15 and not number.startswith('0') else ''
+
+
 def build_full_phone(country_code, phone):
     phone = (phone or '').strip()
     country_code = (country_code or '').strip()

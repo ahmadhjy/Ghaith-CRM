@@ -1,0 +1,28 @@
+#history-dialog {
+    width: min(52rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - 2rem);
+    padding: 1.2rem;
+    border: 1px solid #cdd7e1;
+    border-radius: .85rem;
+}
+
+#history-dialog::backdrop {
+    background: #10243866;
+}
+
+.history-dialog-header,
+.req-review-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .45rem;
+}
+
+.history-dialog-header {
+    justify-content: space-between;
+    margin-bottom: .8rem;
+}
+
+.req-review-actions {
+    margin-top: .45rem;
+}

@@ -17,7 +17,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.forms import inlineformset_factory, formset_factory
 from django.utils.dateparse import parse_datetime
 from django.db.models import F, Q
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 from collections import Counter
 from reportlab.pdfgen import canvas
 from django.http import HttpResponse
@@ -796,6 +796,34 @@ def done_leadtasks(request):
     # Sort done LeadTasks from newest to oldest
     data = LeadTask.objects.filter(assigned_to=request.user, status='done').order_by('-pk')
     return render(request, 'doneleadtasks.html', {'data': data})
+
+
+@login_required
+@require_GET
+def order_history(request, pk):
+    orders = LeadTask.objects.filter(lead__is_ehkina_pilot=False)
+    if not request.user.is_staff:
+        orders = orders.filter(assigned_to=request.user)
+    current = get_object_or_404(
+        orders.select_related('lead__accounting_client_link', 'accounting_sync__sales_invoice'), pk=pk,
+    )
+    invoice = getattr(getattr(current, 'accounting_sync', None), 'sales_invoice', None)
+    client_link = getattr(current.lead, 'accounting_client_link', None)
+    client_id = invoice.client_id if invoice else getattr(client_link, 'client_id', None)
+    matches = Q(lead_id=current.lead_id)
+    if client_id:
+        matches |= Q(accounting_sync__sales_invoice__client_id=client_id) | Q(
+            accounting_sync__sales_invoice__isnull=True, lead__accounting_client_link__client_id=client_id,
+        )
+    if current.lead.contact_phone_key:
+        phone_match = Q(lead__contact_phone_key=current.lead.contact_phone_key)
+        if client_id:
+            phone_match &= Q(
+                accounting_sync__sales_invoice__isnull=True, lead__accounting_client_link__isnull=True,
+            )
+        matches |= phone_match
+    history = orders.filter(matches).exclude(pk=pk).select_related('lead', 'assigned_to').order_by('-pk')
+    return render(request, 'order_history_rows.html', {'history': history})
 
 
 @login_required(login_url="/login/")

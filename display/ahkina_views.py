@@ -7,13 +7,15 @@ from django import forms
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from display.lead_errors import LeadSyncError
 from display.models import CrmUserProfile, Lead
+from display.request_review import requests_with_review_state
 from display.services.ahkina import AhkinaError, SummaryPending, config, request_summary_refresh, timestamp
 from display.services.lead_close_deal import apply_close_deal
 
@@ -162,9 +164,33 @@ class InlineStatusForm(forms.Form):
 
 def requests_for_user(request):
     leads = Lead.objects.filter(assigned_to=request.user, is_archived=False)
-    if request.ehkina_pilot:
-        leads = leads.filter(is_ehkina_pilot=True)
-    return leads
+    return leads.filter(is_ehkina_pilot=request.ehkina_pilot)
+
+
+@login_required
+@require_GET
+def earlier_requests(request, pk):
+    pending = requests_with_review_state(requests_for_user(request)).filter(needs_returning_review=True)
+    lead = get_object_or_404(pending, pk=pk)
+    matches = Lead.objects.filter(
+        pk__lt=lead.pk, contact_phone_key=lead.contact_phone_key, is_ehkina_pilot=lead.is_ehkina_pilot,
+    )
+    if not request.user.is_staff or request.ehkina_pilot:
+        matches = matches.filter(assigned_to=request.user)
+    return render(request, 'request_history_rows.html', {'matches': matches.order_by('-pk')})
+
+
+@login_required
+@require_POST
+def resolve_returning_request(request, pk):
+    action = request.POST.get('decision')
+    if action not in {'keep', 'duplicate'}:
+        return JsonResponse({'error': 'Choose whether to keep or archive the request.'}, status=422)
+    own_requests = requests_for_user(request)
+    get_object_or_404(own_requests, pk=pk)
+    pending = requests_with_review_state(own_requests).filter(pk=pk, needs_returning_review=True)
+    pending.update(returning_request_reviewed=True, is_archived=action == 'duplicate')
+    return redirect(reverse('display_data') + '?review=pending')
 
 
 @login_required(login_url='/login/')
@@ -182,6 +208,10 @@ def request_status(request, pk):
             lead = get_object_or_404(
                 requests_for_user(request).select_for_update(), pk=pk,
             )
+            if requests_with_review_state(requests_for_user(request)).filter(
+                pk=pk, needs_returning_review=True,
+            ).exists():
+                return JsonResponse({'error': 'Review this returning request before changing its status.'}, status=422)
             if lead.request_stage != stage:
                 if stage in {'sold', 'lost', 'followup'}:
                     data['outcome'] = 'postponed' if stage == 'followup' else stage

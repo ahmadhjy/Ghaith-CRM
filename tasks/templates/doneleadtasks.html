@@ -41,7 +41,10 @@
                         <td data-label="Destination">{{ d.lead.destination }}</td>
                         <td data-label="Status"><span class="req-status-pill req-status-pill--{{ d.status }}">{{ d.status }}</span></td>
                         <td data-label="Finalization Notes">{{ d.lead.finalization_notes|default:"—" }}</td>
-                        <td data-label="Action"><a href="{% url 'edit_lead_tasks' d.pk %}" class="req-btn req-btn--outline req-btn--sm">Edit</a></td>
+                        <td data-label="Action">
+                            <a href="{% url 'edit_lead_tasks' d.pk %}" class="req-btn req-btn--outline req-btn--sm">Edit</a>
+                            {% include 'order_history_button.html' with order=d %}
+                        </td>
                     </tr>
                     {% empty %}
                     <tr><td colspan="6"><div class="req-empty"><i class="fas fa-check-circle"></i>No done invoices yet.</div></td></tr>
@@ -51,5 +54,6 @@
         </div>
     </div>
 </div>
+{% include 'shared/history_dialog.html' %}
 </body>
 </html>

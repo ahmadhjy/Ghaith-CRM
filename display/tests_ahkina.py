@@ -80,6 +80,40 @@ class AhkinaIntegrationTests(TestCase):
         self.assertEqual(self.send(assigned_agent_id='unknown').status_code, 422)
         self.assertFalse(Lead.objects.exists())
 
+    def test_returning_requests_are_reviewed_separately_from_webhook_retries(self):
+        other = User.objects.create_user(username='other-agent')
+        Lead.objects.create(
+            name='Private earlier request', phone='70123456', country_code='+961', assigned_to=other,
+        )
+        own = Lead.objects.create(
+            name='Earlier trip', phone='0096170123456', assigned_to=self.agent, is_archived=True,
+        )
+        result = self.send(customer_name='Returning inquiry').json()
+        self.assertEqual(self.send().json(), {'lead_id': result['lead_id'], 'created': False})
+        self.client.force_login(self.agent)
+        home = reverse('display_data')
+        self.assertNotContains(self.client.get(home, follow=True), 'Returning inquiry')
+        self.assertContains(self.client.get(home, {'review': 'pending'}, follow=True), 'Returning inquiry')
+        self.assertNotContains(self.client.get(reverse('takeover_list')), 'Returning inquiry')
+        self.assertEqual(self.client.get(reverse('takeover_lead', args=[result['lead_id']])).status_code, 404)
+        history = self.client.get(reverse('earlier_requests', args=[result['lead_id']]))
+        self.assertContains(history, f'#{own.pk} Earlier trip')
+        self.assertNotContains(history, 'Private earlier request')
+        url = reverse('resolve_returning_request', args=[result['lead_id']])
+        self.assertRedirects(
+            self.client.post(url, {'decision': 'keep'}), home + '?review=pending', fetch_redirect_response=False,
+        )
+        self.assertContains(self.client.get(home, follow=True), 'Returning inquiry')
+        self.assertNotContains(self.client.get(home, {'review': 'pending'}, follow=True), 'Returning inquiry')
+
+        duplicate = self.send(conversation_id='another-chat', event_id='another-event').json()
+        duplicate_url = reverse('resolve_returning_request', args=[duplicate['lead_id']])
+        self.assertRedirects(
+            self.client.post(duplicate_url, {'decision': 'duplicate'}),
+            home + '?review=pending', fetch_redirect_response=False,
+        )
+        self.assertTrue(Lead.objects.get(pk=duplicate['lead_id']).is_archived)
+
     @override_settings(
         AHKINA_PILOT_WEBHOOK_TOKEN='pilot-test-token', AHKINA_PILOT_WHATSAPP_LINE='+96176123456',
         AHKINA_PILOT_CRM_USERNAME='agent',

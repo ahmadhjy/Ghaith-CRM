@@ -137,6 +137,8 @@ class Lead(models.Model):
     email = models.EmailField(blank=True, null=True)
     country_code = models.CharField(max_length=5, default='+961')
     phone = models.CharField(max_length=16)
+    contact_phone_key = models.CharField(max_length=15, blank=True, db_index=True, editable=False)
+    returning_request_reviewed = models.BooleanField(default=False, editable=False)
     whatsapp_received_on = models.CharField(
         max_length=30,
         blank=True,
@@ -234,9 +236,21 @@ class Lead(models.Model):
     moved_to_negotiation = models.BooleanField(default=False)  # New field
 
     def save(self, *args, **kwargs):
-        if self.pk is not None:
-            original = Lead.objects.get(pk=self.pk)
-            saved_fields = kwargs.get('update_fields')
+        from display.phone_utils import contact_phone_key
+
+        saved_fields = kwargs.get('update_fields')
+        original = Lead.objects.get(pk=self.pk) if self.pk is not None else None
+        if saved_fields is None or {'phone', 'country_code'}.intersection(saved_fields):
+            phone, country = self.phone, self.country_code
+            if original is not None and saved_fields is not None:
+                if 'phone' not in saved_fields:
+                    phone = original.phone
+                if 'country_code' not in saved_fields:
+                    country = original.country_code
+            self.contact_phone_key = contact_phone_key(country, phone)
+            if saved_fields is not None:
+                kwargs['update_fields'] = {*saved_fields, 'contact_phone_key'}
+        if original is not None:
             self._refresh_ahkina_summary = (
                 self.ahkina_conversation_id
                 and self.request_stage in {'sold', 'lost', 'done'}

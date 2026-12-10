@@ -119,7 +119,10 @@
                             {% include 'shared/table_tooltip.html' with text=lead_task.lead.finalization_notes max_length=30 %}
                             {% else %}—{% endif %}
                         </td>
-                        <td data-label="Edit"><a href="{% url 'edit_lead_tasks' lead_task.pk %}" class="req-btn req-btn--primary req-btn--sm" onclick="event.stopPropagation()"><i class="fas fa-edit"></i> Open</a></td>
+                        <td data-label="Edit">
+                            <a href="{% url 'edit_lead_tasks' lead_task.pk %}" class="req-btn req-btn--primary req-btn--sm" onclick="event.stopPropagation()"><i class="fas fa-edit"></i> Open</a>
+                            {% include 'order_history_button.html' with order=lead_task %}
+                        </td>
                     </tr>
                     {% empty %}
                     <tr><td colspan="8"><div class="req-empty"><i class="fas fa-inbox"></i>No orders found.</div></td></tr>
@@ -130,5 +133,6 @@
     </div>
 </div>
 {% include 'shared/table_tooltip_script.html' %}
+{% include 'shared/history_dialog.html' %}
 </body>
 </html>
