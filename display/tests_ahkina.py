@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 from requests import Response
 
-from display.models import AhkinaDailyReport, AhkinaSummaryRetry, Department, EhkinaWhatsAppLine, Lead
+from display.models import AhkinaDailyReport, AhkinaSummaryRetry, Department, EhkinaWhatsAppLine, Lead, LeadPassenger
 from display.services.ahkina import AhkinaError, refresh_summary, sync_report
 from tasks.models import LeadTask
 
@@ -54,6 +54,83 @@ class AhkinaIntegrationTests(TestCase):
             reverse('ahkina_webhook'), json.dumps(self.payload | overrides),
             content_type='application/json', HTTP_AUTHORIZATION=f'Bearer {token}',
         )
+
+    def test_ehkina_requests_stay_out_of_takeover(self):
+        result = self.send(customer_name='New Ehkina request')
+        self.assertEqual(result.status_code, 201)
+        lead = Lead.objects.get(pk=result.json()['lead_id'])
+        self.assertFalse(lead.takeover)
+        self.assertIsNone(lead.takeover_added_at)
+        Lead.objects.filter(pk=lead.pk).update(takeover=True)  # Simulate an existing request.
+        manual = Lead.objects.create(name='Manual takeover request', assigned_to=self.agent)
+        self.client.force_login(self.agent)
+        self.assertContains(self.client.get(reverse('display_data'), follow=True), lead.name)
+        page = self.client.get(reverse('takeover_list'))
+        self.assertNotContains(page, lead.name)
+        self.assertContains(page, manual.name)
+        self.assertEqual(self.client.get(reverse('takeover_lead', args=[lead.pk])).status_code, 404)
+        self.assertRedirects(
+            self.client.get(reverse('takeover_lead', args=[manual.pk])), reverse('takeover_list'),
+        )
+
+    def test_request_tabs_filter_and_count_search_results(self):
+        stages = {
+            'onhold': {}, 'processing': {}, 'negotiation': {}, 'followup': {},
+            'followup_first': {}, 'followup_second': {}, 'followup_third': {},
+            'sold': {'status': 'finalized', 'sold': True},
+            'lost': {'status': 'finalized', 'lost': True},
+            'done': {'lost': True},
+            'finalized': {},
+        }
+        leads = dict(zip(stages, Lead.objects.bulk_create([
+            Lead(name=f'Request {stage}', assigned_to=self.agent, **({'status': stage} | attributes))
+            for stage, attributes in stages.items()
+        ])))
+        self.client.force_login(self.agent)
+        url = reverse('display_data')
+        combined = {'followup_first', 'followup_second', 'followup_third'}
+        expected = {
+            'all': set(stages) - {'sold', 'lost', 'done'},
+            'followups': combined,
+            'followup_first': combined,
+            **{stage: {stage} for stage in ('onhold', 'processing', 'negotiation', 'followup', 'sold', 'lost', 'done')},
+        }
+        for tab, keys in expected.items():
+            with self.subTest(tab=tab):
+                page = self.client.get(url, {} if tab == 'all' else {'status': tab}, follow=True)
+                self.assertEqual(page.status_code, 200)
+                self.assertEqual(
+                    {lead.pk for lead in page.context['data']}, {leads[key].pk for key in keys},
+                )
+        for name in ('Matching Passenger One', 'Matching Passenger Two'):
+            LeadPassenger.objects.create(lead=leads['followup_first'], name=name)
+        page = self.client.get(url, {'status': 'followups', 'search': 'Matching Passenger'}, follow=True)
+        self.assertEqual(list(page.context['data']), [leads['followup_first']])
+        self.assertEqual({key: count for key, _, count in page.context['request_tabs']}['followups'], 1)
+        self.assertContains(page, 'name="status" value="followups"')
+        self.assertContains(page, 'aria-current="page"', count=1)
+
+    def test_request_status_validates_and_saves_multiple_outcome_reasons(self):
+        self.client.force_login(self.agent)
+        for stage, reasons, wrong_reason in (
+            ('lost', ['Booked elsewhere', 'Other'], 'Duplicate inquiry'),
+            ('done', ['Invalid or wrong number', 'Duplicate inquiry'], 'Booked elsewhere'),
+        ):
+            with self.subTest(stage=stage):
+                lead = Lead.objects.create(name='Request', assigned_to=self.agent)
+                url = reverse('request_status', args=[lead.pk])
+                for replacement in ([], [wrong_reason], ['Unknown reason']):
+                    response = self.client.post(url, {'stage': stage, 'reasons': replacement})
+                    self.assertEqual(response.status_code, 422)
+                    lead.refresh_from_db()
+                    self.assertEqual(lead.request_stage, 'onhold')
+                response = self.client.post(url, {'stage': stage, 'reasons': reasons})
+                self.assertEqual(response.status_code, 200)
+                lead.refresh_from_db()
+                self.assertEqual(lead.request_stage, stage)
+                self.assertEqual(lead.finalization_notes.splitlines(), reasons)
+                page = self.client.get(reverse('display_data'), {'status': stage}, follow=True)
+                self.assertContains(page, f'name="reasons" value="{reasons[0]}"')
 
     def test_live_activity_is_idempotent_and_preserves_crm_edits(self):
         self.assertEqual(self.send(token='invalid').status_code, 401)
@@ -251,7 +328,9 @@ class AhkinaIntegrationTests(TestCase):
             vendor_response(200, ready),
         ]) as fetch:
             with self.captureOnCommitCallbacks(execute=True):
-                response = self.client.post(reverse('request_status', args=[lead.pk]), {'stage': 'done'})
+                response = self.client.post(reverse('request_status', args=[lead.pk]), {
+                    'stage': 'done', 'reasons': ['Duplicate inquiry'],
+                })
             self.assertEqual(response.status_code, 200)
             lead.refresh_from_db()
             self.assertEqual(lead.request_stage, 'done')

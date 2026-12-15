@@ -1,5 +1,6 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import logout
+from .constants import REQUEST_OUTCOME_REASONS
 from .forms import (
     LeadForm,
     AttachmentForm,
@@ -178,7 +179,9 @@ def qualify_lead(request, lead_id):
                 return redirect('display_data')
             elif "submit_unqualified" in request.POST:
                 lead.status = "done"
-                lead.lost = True
+                lead.sold = lead.lost = False
+                lead.status_changed_at = now()
+                lead.finalization_notes = form.cleaned_data['outcome_notes']
                 lead.save()
                 save_lead_passengers(lead, request.POST.getlist('passenger_names'))
                 return redirect('display_data')
@@ -218,6 +221,8 @@ def closing_deal(request, lead_id):
             
             if "lost" in request.POST or "sold" in request.POST:
                 lead.status = "finalized"
+            if 'outcome_notes' in form.cleaned_data:
+                lead.finalization_notes = form.cleaned_data['outcome_notes']
             if "postpone" in request.POST:
                 lead.status = "followup"
                 from tasks.calendar_sync import sync_followup_event
@@ -295,13 +300,18 @@ def edit_model(request, pk):
         return redirect('create_lead')
 
 
+def _takeover_requests():
+    candidates = Lead.objects.filter(takeover=True, is_ehkina_pilot=False).filter(
+        Q(ahkina_conversation_id__isnull=True) | Q(ahkina_conversation_id=''),
+    )
+    return requests_with_review_state(candidates).filter(needs_returning_review=False)
+
+
 @login_required(login_url="/login/")
 def takeover_list(request):
     search_query = request.GET.get('search', '')
 
-    candidates = Lead.objects.filter(takeover=True, is_ehkina_pilot=False)
-    leads = requests_with_review_state(candidates).filter(needs_returning_review=False)
-    leads = leads.select_related('department').order_by('-created_at')
+    leads = _takeover_requests().select_related('department').order_by('-created_at')
 
     if search_query:
         leads = leads.filter(
@@ -327,8 +337,7 @@ def takeover_list(request):
 
 @login_required(login_url="/login/")
 def takeover_lead(request, lead_id):
-    candidates = requests_with_review_state(Lead.objects.filter(is_ehkina_pilot=False))
-    lead = get_object_or_404(candidates, pk=lead_id, needs_returning_review=False)
+    lead = get_object_or_404(_takeover_requests(), pk=lead_id)
     if request.method == 'POST' or request.method == 'GET':
         lead.assigned_to = request.user
         lead.status = 'processing'
@@ -338,29 +347,39 @@ def takeover_lead(request, lead_id):
         return redirect('takeover_list')
 
 
+REQUEST_FOLLOW_UP_STAGES = ('followup_first', 'followup_second', 'followup_third')
+REQUEST_SOLD = Q(status='finalized', sold=True)
+REQUEST_LOST = Q(status='finalized', sold=False, lost=True)
+REQUEST_UNQUALIFIED = Q(status='done')
+REQUEST_TABS = {
+    'all': ('All', ~(REQUEST_SOLD | REQUEST_LOST | REQUEST_UNQUALIFIED)),
+    'onhold': ('On Hold', Q(status='onhold')),
+    'processing': ('Processing', Q(status='processing')),
+    'negotiation': ('Offer Sent', Q(status='negotiation')),
+    'followups': ('Follow-up', Q(status__in=REQUEST_FOLLOW_UP_STAGES)),
+    'followup': ('Postponed', Q(status='followup')),
+    'sold': ('Sold', REQUEST_SOLD),
+    'lost': ('Lost', REQUEST_LOST),
+    'done': ('Unqualified', REQUEST_UNQUALIFIED),
+}
+
+
 @login_required(login_url="/login/")
 def display_data(request):
     from display.ahkina_views import REQUEST_STAGES, requests_for_user
     from display.services.ahkina import configured
 
-    status_choices = Lead.STATUS_CHOICES
-    selected_status = request.GET.get('status', '')
+    selected_status = request.GET.get('status', 'all')
+    if selected_status in REQUEST_FOLLOW_UP_STAGES:
+        selected_status = 'followups'
+    if selected_status not in REQUEST_TABS:
+        selected_status = 'all'
     search_query = request.GET.get('search', '')
     pending_review = request.GET.get('review') == 'pending'
 
     reviewable = requests_with_review_state(requests_for_user(request))
     pending_count = reviewable.filter(needs_returning_review=True).count()
     leads = reviewable.filter(needs_returning_review=pending_review).select_related('department').order_by('-created_at')
-
-    if selected_status:
-        if selected_status == 'sold':
-            leads = leads.filter(sold=True, status='finalized')
-        elif selected_status == 'lost':
-            leads = leads.filter(lost=True, status='finalized')
-        else:
-            leads = leads.filter(status=selected_status)
-    else:
-        leads = leads.exclude(status__in=['done', 'finalized'])
 
     if search_query:
         leads = leads.filter(
@@ -375,7 +394,19 @@ def display_data(request):
             Q(department__name__icontains=search_query)
         ).distinct()
 
-    paginator = Paginator(leads, 30)  # Show 30 leads per page
+    request_tabs = []
+    if not pending_review:
+        counts = leads.aggregate(**{
+            f'tab_{status}': Count('pk', filter=condition)
+            for status, (_, condition) in REQUEST_TABS.items()
+        })
+        request_tabs = [
+            (status, label, counts[f'tab_{status}'])
+            for status, (label, _) in REQUEST_TABS.items()
+        ]
+        leads = leads.filter(REQUEST_TABS[selected_status][1])
+
+    paginator = Paginator(leads, 30)
     page = request.GET.get('page')
     try:
         leads = paginator.page(page)
@@ -384,35 +415,18 @@ def display_data(request):
     except EmptyPage:
         leads = paginator.page(paginator.num_pages)
 
-    all_leads = reviewable.filter(needs_returning_review=False).exclude(status='done')
-    labels = dict(Lead.STATUS_CHOICES)
-    status_counts = [
-        (stage, labels.get(stage, stage), count)
-        for stage, count in Counter(all_leads.values_list('status', flat=True)).items()
-        if stage != 'finalized'
-    ]
-    sold_count = all_leads.filter(status='finalized', sold=True).count()
-    lost_count = all_leads.filter(status='finalized', lost=True).count()
-
-    status_choices = list(status_choices)
-    status_choices.extend([
-        ('sold', 'Sold'),
-        ('lost', 'Lost')
-    ])
-
     return render(request, 'display_data.html', {
         'data': leads,
-        'status_choices': status_choices,  # Now includes 'Sold' and 'Lost'
+        'request_tabs': request_tabs,
         'request_stages': REQUEST_STAGES,
+        'request_outcome_reasons': REQUEST_OUTCOME_REASONS,
         'ahkina_summary_ready': configured('SUMMARY'),
         'selected_status': selected_status,
-        'status_counts': status_counts,
-        'page': page,
+        'search_query': search_query,
         'pending_review': pending_review,
         'pending_count': pending_count,
-        'sold_count': sold_count,
-        'lost_count': lost_count
     })
+
 
 @login_required(login_url="/login/")
 def display_archived(request):

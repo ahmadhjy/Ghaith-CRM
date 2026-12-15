@@ -26,6 +26,25 @@ class RequestDestinationTests(TestCase):
         page = self.client.get(reverse('display_data'), {'search': 'Paris'}, follow=True)
         self.assertContains(page, 'Bali, Istanbul, Paris')
 
+    def test_edit_workflow_requires_and_saves_outcome_reasons(self):
+        for view, action, stage, reasons in (
+            ('deal_lead', 'lost', 'lost', ['Booked elsewhere', 'Other']),
+            ('qualify_lead', 'submit_unqualified', 'done', ['Duplicate inquiry', 'Other']),
+        ):
+            with self.subTest(stage=stage):
+                lead = Lead.objects.create(name='Lead to close', assigned_to=self.agent)
+                url = reverse(view, args=[lead.pk])
+                fields = {'name': lead.name, 'assigned_to': self.agent.pk, action: 'on'}
+                response = self.client.post(url, fields)
+                self.assertFormError(response.context['form'], 'reasons', 'Select one or more reasons.')
+                lead.refresh_from_db()
+                self.assertEqual(lead.request_stage, 'onhold')
+                response = self.client.post(url, fields | {'reasons': reasons})
+                self.assertRedirects(response, reverse('display_data'), fetch_redirect_response=False)
+                lead.refresh_from_db()
+                self.assertEqual(lead.request_stage, stage)
+                self.assertEqual(lead.finalization_notes.splitlines(), reasons)
+
     def test_edit_keeps_saved_legacy_destinations_and_can_clear_extras(self):
         lead = Lead.objects.create(
             name='Already linked', phone='+96170111222', assigned_to=self.agent,

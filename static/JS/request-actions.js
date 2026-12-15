@@ -2,7 +2,7 @@
     const form = document.getElementById('request-stage-form');
     const dialog = document.getElementById('request-stage-dialog');
     const feedback = document.getElementById('request-stage-error');
-    const fields = form.querySelectorAll('[data-stage]');
+    const fields = [...form.querySelectorAll('[data-stage]')];
     const csrf = form.elements.csrfmiddlewaretoken.value;
     let active;
     let saving = false;
@@ -41,7 +41,7 @@
     document.querySelectorAll('.request-stage').forEach(select => {
         select.addEventListener('change', () => {
             const stage = select.value;
-            if (!['sold', 'lost', 'followup'].includes(stage)) {
+            if (!fields.some(field => field.dataset.stage === stage)) {
                 save(select, stage);
                 return;
             }
@@ -57,7 +57,7 @@
                 field.hidden = field.dataset.stage !== stage;
                 for (const input of field.querySelectorAll('input, textarea')) {
                     input.disabled = field.hidden;
-                    input.required = !field.hidden;
+                    input.required = !field.hidden && input.type !== 'checkbox';
                 }
             }
             select.value = select.dataset.current;

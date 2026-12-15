@@ -52,6 +52,28 @@ LEAD_STATUS_API_LABELS = {
     "done": "Unqualified",
 }
 
+REQUEST_OUTCOME_REASONS = {
+    "lost": (
+        "Expensive, Over Budget",
+        "Booked elsewhere",
+        "Dates or services unavailable",
+        "Package did not suit customer",
+        "Trip canceled or unable to travel",
+        "No response after offer",
+        "Find Cheaper Offer elsewhere",
+        "Other",
+    ),
+    "done": (
+        "Invalid or wrong number",
+        "Duplicate inquiry",
+        "Service or destination not offered",
+        "Budget below minimum before quoting",
+        "Non-sales inquiry or spam",
+        "Other",
+    ),
+}
+
+
 # Sophia dashboard status labels → CRM internal stage + sold/lost flags.
 # Sophia is the source of truth for status; agents pick only from this fixed list.
 #   value: (internal_status, sold, lost)

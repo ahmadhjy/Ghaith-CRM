@@ -83,10 +83,11 @@
                             <span class="req-outcome-card__title"><i class="fas fa-times-circle" style="color:var(--req-danger)"></i> Lost</span>
                         </div>
                         <div class="req-outcome-fields" id="finalization_notes_div">
-                            <div class="req-field">
-                                <label for="finalization_notes" id="finalization_label">Why?</label>
-                                <textarea class="form-control" name="finalization_notes" id="finalization_notes" rows="3">{{ form.finalization_notes.value|default:'' }}</textarea>
-                            </div>
+                            <fieldset class="request-reasons">
+                                <legend>{{ form.reasons.label }}</legend>
+                                {{ form.reasons.errors }}
+                                {{ form.reasons }}
+                            </fieldset>
                         </div>
                     </div>
 
@@ -127,7 +128,6 @@ function toggleFields() {
     var selling_price_div = document.getElementById('selling_price_div');
     var finalization_notes_div = document.getElementById('finalization_notes_div');
     var follow_up_div = document.getElementById('follow_up_div');
-    var finalization_label = document.getElementById('finalization_label');
     var card_sold = document.getElementById('card_sold');
     var card_lost = document.getElementById('card_lost');
     var card_postpone = document.getElementById('card_postpone');
@@ -139,12 +139,6 @@ function toggleFields() {
     selling_price_div.style.display = sold.checked ? 'block' : 'none';
     finalization_notes_div.style.display = lost.checked ? 'block' : 'none';
     follow_up_div.style.display = postpone.checked ? 'block' : 'none';
-
-    if (lost.checked && finalization_label) {
-        finalization_label.textContent = 'Why?';
-    } else if (finalization_label) {
-        finalization_label.textContent = 'Finalization Notes:';
-    }
 }
 
 function calculateProfit() {

@@ -119,6 +119,13 @@
                     {% endif %}
                 </div>
             </div>
+            <div class="req-card__body">
+                <fieldset class="request-reasons">
+                    <legend>{{ form.reasons.label }}</legend>
+                    {{ form.reasons.errors }}
+                    {{ form.reasons }}
+                </fieldset>
+            </div>
             <div class="req-card__foot">
                 <button type="submit" class="req-btn req-btn--accent" name="submit_next"><i class="fas fa-arrow-right"></i> Next</button>
                 <button type="submit" class="req-btn req-btn--outline" name="submit_exit"><i class="fas fa-save"></i> Save &amp; Exit</button>

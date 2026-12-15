@@ -1,3 +1,35 @@
+.request-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+    padding: .65rem .85rem 0;
+    border-bottom: 1px solid var(--req-border);
+}
+
+.request-tab {
+    padding: .6rem .75rem;
+    border-bottom: 3px solid transparent;
+    color: var(--req-muted);
+    font-size: .875rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.request-tab:hover,
+.request-tab[aria-current="page"] {
+    color: var(--req-text);
+    background: var(--req-surface-2);
+}
+
+.request-tab[aria-current="page"] {
+    border-bottom-color: var(--req-primary);
+}
+
+.request-tab-count {
+    margin-left: .2rem;
+    font-variant-numeric: tabular-nums;
+}
+
 .request-stage {
     max-width: 100%;
 }
@@ -54,6 +86,10 @@
 }
 
 .request-stage-dialog [hidden] {
+    display: none;
+}
+
+#request-stage-error:empty {
     display: none;
 }
 

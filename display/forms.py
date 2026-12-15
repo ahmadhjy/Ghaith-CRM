@@ -1,5 +1,27 @@
 from django import forms
+from .constants import REQUEST_OUTCOME_REASONS
 from .models import Lead, Attachment, DailyReport, Offer, Department, get_destination_choices
+
+
+def outcome_reason_field(stages, label):
+    reasons = dict.fromkeys(
+        reason for stage in stages for reason in REQUEST_OUTCOME_REASONS[stage]
+    )
+    return forms.MultipleChoiceField(
+        choices=[(reason, reason) for reason in reasons],
+        label=label,
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+    )
+
+
+def outcome_notes(stage, reasons):
+    choices = REQUEST_OUTCOME_REASONS[stage]
+    if not reasons:
+        raise forms.ValidationError('Select one or more reasons.')
+    if any(reason not in choices for reason in reasons):
+        raise forms.ValidationError('Select reasons from the list for this status.')
+    return '\n'.join(reason for reason in choices if reason in reasons)
 
 
 class LeadDestinationForm(forms.ModelForm):
@@ -63,6 +85,17 @@ class CreateLeadForm(LeadDestinationForm):
 
 
 class QualificationForm(LeadDestinationForm):
+    reasons = outcome_reason_field(('done',), 'Reasons for unqualifying')
+
+    def clean(self):
+        data = super().clean()
+        if 'submit_unqualified' in self.data and 'reasons' in data:
+            try:
+                data['outcome_notes'] = outcome_notes('done', data['reasons'])
+            except forms.ValidationError as exc:
+                self.add_error('reasons', exc)
+        return data
+
     class Meta:
         model = Lead
         fields = [
@@ -107,10 +140,30 @@ class SendOfferForm(forms.ModelForm):
         fields = ['name', 'finalization_notes', 'assigned_to', 'offer_details']
 
 class CloseDealForm(LeadDestinationForm):
+    reasons = outcome_reason_field(('lost',), 'Reasons for losing the lead')
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.request_stage == 'lost':
+            saved_reasons = (self.instance.finalization_notes or '').splitlines()
+            self.initial['reasons'] = [
+                reason for reason in REQUEST_OUTCOME_REASONS['lost'] if reason in saved_reasons
+            ]
+
+    def clean(self):
+        data = super().clean()
+        if data.get('lost') and 'reasons' in data:
+            if data['reasons'] or self.instance.request_stage != 'lost':
+                try:
+                    data['outcome_notes'] = outcome_notes('lost', data['reasons'])
+                except forms.ValidationError as exc:
+                    self.add_error('reasons', exc)
+        return data
+
     class Meta:
         model = Lead
         fields = ['name', 'destination', 'additional_destinations', 'selling_price', 'net', 'profit', 'sold', 'lost',
-                  'finalization_notes', 'follow_up']
+                  'follow_up']
         widgets = {
             'follow_up': forms.DateInput(attrs={'type': 'date'}),
             'selling_price': forms.TextInput(attrs={'class': 'form-control'}),

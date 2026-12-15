@@ -13,7 +13,8 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
-from display.constants import EHKINA_PHONE_PATTERN
+from display.constants import EHKINA_PHONE_PATTERN, REQUEST_OUTCOME_REASONS
+from display.forms import outcome_notes, outcome_reason_field
 from display.lead_errors import LeadSyncError
 from display.models import CrmUserProfile, Lead
 from display.request_review import requests_with_review_state
@@ -101,6 +102,7 @@ def apply_conversation_event(data, *, pilot_profile=None):
         lead = Lead.objects.create(
             ahkina_conversation_id=conversation_id,
             is_ehkina_pilot=pilot,
+            takeover=False,
             name=data['customer_name'] or data['customer_phone'] or 'Social inquiry',
             country_code=country_code, phone=phone, channel=CHANNELS[data['channel']],
             whatsapp_received_on=line, destination=data['destination'],
@@ -170,7 +172,7 @@ class InlineStatusForm(forms.Form):
     stage = forms.ChoiceField(choices=REQUEST_STAGES)
     selling_price = forms.DecimalField(max_digits=14, decimal_places=2, min_value=0, required=False)
     net = forms.DecimalField(max_digits=14, decimal_places=2, min_value=0, required=False)
-    why = forms.CharField(max_length=4000, required=False)
+    reasons = outcome_reason_field(REQUEST_OUTCOME_REASONS, 'Reasons')
     follow_up_date = forms.DateField(required=False, input_formats=['%Y-%m-%d'])
 
 
@@ -225,12 +227,19 @@ def request_status(request, pk):
             ).exists():
                 return JsonResponse({'error': 'Review this returning request before changing its status.'}, status=422)
             if lead.request_stage != stage:
+                if stage in REQUEST_OUTCOME_REASONS:
+                    try:
+                        data['why'] = outcome_notes(stage, data['reasons'])
+                    except forms.ValidationError as exc:
+                        return JsonResponse({'error': exc.messages[0]}, status=422)
                 if stage in {'sold', 'lost', 'followup'}:
                     data['outcome'] = 'postponed' if stage == 'followup' else stage
                     apply_close_deal(lead, data)
                 else:
                     lead.status = stage
                     lead.sold = lead.lost = False
+                    if stage == 'done':
+                        lead.finalization_notes = data['why']
                     lead.status_changed_at = timezone.now()
                     lead.save()
     except LeadSyncError as exc:
