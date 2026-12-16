@@ -84,7 +84,8 @@ class AhkinaIntegrationTests(TestCase):
         self.assertEqual(sell(source).status_code, 200)
         original_order = LeadTask.objects.get(lead=source)
         self.assertContains(
-            self.client.get(reverse('display_data'), {'status': 'sold'}, follow=True), 'Start New Request',
+            self.client.get(reverse('display_data'), {'status': 'sold'}, follow=True),
+            'aria-label="Start New Request"',
         )
         url = reverse('start_new_ehkina_request', args=[source.pk])
         self.assertEqual(self.client.get(url).status_code, 405)

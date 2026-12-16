@@ -1,7 +1,10 @@
 {% if lead.ahkina_conversation_id %}
-<form method="post" action="{% url 'start_new_ehkina_request' lead.pk %}"
+<form method="post" action="{% url 'start_new_ehkina_request' lead.pk %}" class="list-table__inline-form"
       onsubmit="return confirm('Start a new request for this customer and link future chat messages to it?')">
     {% csrf_token %}
-    <button type="submit" class="req-btn req-btn--outline req-btn--sm">Start New Request</button>
+    <button type="submit" class="req-btn req-btn--outline req-btn--sm"
+            title="Start New Request" aria-label="Start New Request">
+        <i class="fas fa-file-medical" aria-hidden="true"></i>
+    </button>
 </form>
 {% endif %}
