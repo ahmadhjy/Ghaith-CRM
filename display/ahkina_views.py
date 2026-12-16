@@ -16,7 +16,8 @@ from django.views.decorators.http import require_GET, require_POST
 from display.constants import EHKINA_PHONE_PATTERN, REQUEST_OUTCOME_REASONS
 from display.forms import outcome_notes, outcome_reason_field
 from display.lead_errors import LeadSyncError
-from display.models import CrmUserProfile, Lead
+from display.models import BlacklistedPhone, CrmUserProfile, EhkinaIgnoredConversation, Lead
+from display.phone_utils import contact_phone_key
 from display.request_review import requests_with_review_state
 from display.services.ahkina import AhkinaError, SummaryPending, config, request_summary_refresh, timestamp
 from display.services.lead_close_deal import apply_close_deal
@@ -80,6 +81,17 @@ def apply_conversation_event(data, *, pilot_profile=None):
     if lead and whatsapp and lead.whatsapp_received_on and lead.whatsapp_received_on != line:
         raise ValueError('This conversation is already linked to a different WhatsApp line.')
     if created:
+        if EhkinaIgnoredConversation.objects.filter(conversation_id=conversation_id).exists():
+            return None, False
+        phone = data['customer_phone']
+        if phone:
+            blocked_phone = BlacklistedPhone.objects.filter(phone_key=contact_phone_key('', phone)).first()
+            if blocked_phone:
+                EhkinaIgnoredConversation.objects.get_or_create(
+                    conversation_id=conversation_id, defaults={'blocked_phone': blocked_phone},
+                )
+                return None, False
+
         profile = pilot_profile
         if not pilot:
             eligible = CrmUserProfile.objects.filter(
@@ -97,7 +109,6 @@ def apply_conversation_event(data, *, pilot_profile=None):
                     raise ValueError('Map the assigned agent to an active CRM user and department first.')
         if whatsapp and not data['customer_phone']:
             raise ValueError('A WhatsApp customer phone is required to create the lead.')
-        phone = data['customer_phone']
         country_code = data['country_code'] or ('+961' if phone.startswith('+961') else '')
         lead = Lead.objects.create(
             ahkina_conversation_id=conversation_id,
@@ -165,6 +176,8 @@ def ahkina_webhook(request):
                 lead, created = apply_conversation_event(event.cleaned_data, pilot_profile=pilot_profile)
     except ValueError as exc:
         return JsonResponse({'error': str(exc)}, status=422)
+    if lead is None:
+        return JsonResponse({'lead_id': None, 'created': False, 'ignored': 'blacklisted_phone'})
     return JsonResponse({'lead_id': lead.pk, 'created': created}, status=201 if created else 200)
 
 

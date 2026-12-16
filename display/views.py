@@ -2,6 +2,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import logout
 from .constants import REQUEST_OUTCOME_REASONS
 from .forms import (
+    BlacklistedPhoneForm,
     LeadForm,
     AttachmentForm,
     SearchLeadsForm,
@@ -13,6 +14,7 @@ from .forms import (
     OfferForm,
 )
 from .models import (
+    BlacklistedPhone,
     Lead,
     Attachment,
     DailyReport,
@@ -29,6 +31,7 @@ from django.db.models import Q
 from datetime import date, datetime
 from dateutil.relativedelta import relativedelta
 from django.contrib.auth.decorators import login_required
+from django.contrib import messages
 from collections import Counter
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.utils.timezone import now, timedelta
@@ -48,6 +51,7 @@ import json, calendar
 from django.contrib.auth.models import User  # Import User model
 from django.db.models import FloatField, Value
 from django.db.models.functions import Cast
+from django.views.decorators.http import require_http_methods
 
 
 def _aware_month_bounds(year, month):
@@ -377,6 +381,12 @@ def display_data(request):
     search_query = request.GET.get('search', '')
     pending_review = request.GET.get('review') == 'pending'
 
+    today = timezone.localdate()
+    month_start, next_month = _aware_month_bounds(today.year, today.month)
+    monthly_requests = Lead.objects.filter(
+        assigned_to=request.user, is_ehkina_pilot=request.ehkina_pilot,
+        created_at__gte=month_start, created_at__lt=next_month,
+    ).count()
     reviewable = requests_with_review_state(requests_for_user(request))
     pending_count = reviewable.filter(needs_returning_review=True).count()
     leads = reviewable.filter(needs_returning_review=pending_review).select_related('department').order_by('-created_at')
@@ -425,7 +435,24 @@ def display_data(request):
         'search_query': search_query,
         'pending_review': pending_review,
         'pending_count': pending_count,
+        'monthly_requests': monthly_requests,
     })
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def phone_blacklist(request):
+    form = BlacklistedPhoneForm(request.POST if request.method == 'POST' else None)
+    if request.method == 'POST' and form.is_valid():
+        _, added = BlacklistedPhone.objects.get_or_create(phone_key=form.cleaned_data['phone'])
+        if added:
+            messages.success(request, 'Phone number added to the blacklist.')
+        else:
+            messages.info(request, 'That phone number is already on the blacklist.')
+        return redirect('phone_blacklist')
+
+    numbers = Paginator(BlacklistedPhone.objects.order_by('-added_at', '-pk'), 50)
+    return render(request, 'phone_blacklist.html', {'form': form, 'numbers': numbers.get_page(request.GET.get('page'))})
 
 
 @login_required(login_url="/login/")

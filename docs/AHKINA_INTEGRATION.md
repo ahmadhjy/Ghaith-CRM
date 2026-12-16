@@ -50,6 +50,8 @@ Ghaith maps `whatsapp_line` to the salesperson's **Ehkina WhatsApp numbers** in 
 
 Duplicate deliveries resolve to the same lead, and older events cannot move activity timestamps backward. A new lead returns HTTP 201 and a repeat or update returns HTTP 200.
 
+If the customer phone is on the CRM blacklist, events for an unlinked conversation receive HTTP 200 with `{"lead_id": null, "created": false, "ignored": "blacklisted_phone"}`. Treat this as acknowledged. Existing CRM requests continue to accept activity updates.
+
 ```json
 {"lead_id": 321, "created": true}
 ```

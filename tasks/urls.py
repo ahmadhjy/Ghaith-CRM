@@ -29,6 +29,7 @@ urlpatterns = [
     path('leads/done/', views.done_leadtasks, name='doneLeadTask'),
     path('leads/edit/<int:pk>/', views.edit_lead_task, name='edit_lead_tasks'),
     path('leads/<int:pk>/history/', views.order_history, name='order_history'),
+    path('leads/<int:pk>/status/', views.update_order_status, name='update_order_status'),
     path('leads/sync-accounting/<int:pk>/', views.sync_leadtask_accounting, name='sync_leadtask_accounting'),
     path('payment/<int:pk>/', views.add_payment, name='add_payment'),
     path('attachment/add/<int:pk>/', views.add_attachment, name='add_leadtask_attachment'),

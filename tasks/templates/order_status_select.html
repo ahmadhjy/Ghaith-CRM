@@ -1,0 +1,6 @@
+<select class="req-select order-status" aria-label="Status for order #{{ order.pk }}"
+        data-url="{% url 'update_order_status' order.pk %}" data-current="{{ order.status }}">
+    {% for value, label in status_choices %}
+    <option value="{{ value }}"{% if value == order.status %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+</select>

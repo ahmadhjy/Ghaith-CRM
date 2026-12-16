@@ -18,7 +18,7 @@
             <h1 class="req-hero__title">{% if pending_review %}Returning Requests to Review{% else %}All Requests{% endif %}</h1>
             <p class="req-hero__sub">{% if pending_review %}Compare the earlier requests before keeping a new inquiry or archiving a duplicate.{% else %}Manage and track every client request assigned to you.{% endif %}</p>
             <div class="req-hero__footer">
-                <span><i class="fas fa-inbox"></i> Active pipeline</span>
+                <span><i class="fas fa-calendar-alt" aria-hidden="true"></i> <strong>{{ monthly_requests }}</strong> requests created this month</span>
                 <div class="req-hero__actions">
                     {% if pending_review %}
                     <a href="{% url 'display_data' %}" class="req-btn-ghost">All Requests</a>

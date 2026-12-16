@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    {% include 'shared/app_head.html' %}
+    <title>Blacklist — Ghaith CRM</title>
+</head>
+<body>
+{% include 'navbar.html' %}
+<main class="req-wrap">
+    <header class="req-hero">
+        <div class="req-hero__content">
+            <h1 class="req-hero__title">Blacklist</h1>
+            <p class="req-hero__sub">Add staff and partner numbers to prevent new Ehkina requests from their conversations.</p>
+        </div>
+    </header>
+    <section class="req-card">
+        <div class="req-card__body">
+            {% for message in messages %}
+            <p role="status">{{ message }}</p>
+            {% endfor %}
+            <form method="post">
+                {% csrf_token %}
+                <div class="req-grid req-grid--2">
+                    <div class="req-field">
+                        {{ form.phone.label_tag }}
+                        {{ form.phone }}
+                        {{ form.phone.errors }}
+                    </div>
+                    <div class="req-field">
+                        <button type="submit" class="req-btn req-btn--primary">Add number</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+        <div class="req-table-wrap">
+            <table class="req-table">
+                <thead><tr><th>Phone number</th><th>Date added</th></tr></thead>
+                <tbody>
+                    {% for entry in numbers %}
+                    <tr><td data-label="Phone number">{{ entry }}</td><td data-label="Date added">{{ entry.added_at|date:"j M Y" }}</td></tr>
+                    {% empty %}
+                    <tr><td colspan="2">No blacklisted numbers yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if numbers.paginator.num_pages > 1 %}
+        <nav class="req-pagination" aria-label="Blacklist pages">
+            {% if numbers.has_previous %}<a href="?page={{ numbers.previous_page_number }}" class="req-btn req-btn--outline req-btn--sm">Previous</a>{% endif %}
+            <span>Page {{ numbers.number }} of {{ numbers.paginator.num_pages }}</span>
+            {% if numbers.has_next %}<a href="?page={{ numbers.next_page_number }}" class="req-btn req-btn--outline req-btn--sm">Next</a>{% endif %}
+        </nav>
+        {% endif %}
+    </section>
+</main>
+</body>
+</html>

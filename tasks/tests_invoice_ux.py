@@ -100,6 +100,40 @@ class InvoiceInlineActionsTests(TestCase):
         lead.refresh_from_db()
         self.assertEqual(lead.requested_destinations, ['Bali'])
 
+    def test_inline_status_uses_order_visibility_and_preserves_order_details(self):
+        path = reverse('update_order_status', args=[self.order.pk])
+        self.assertContains(self.client.get(reverse('current_lead_tasks')), path)
+        stranger = User.objects.create_user('unassigned')
+        self.client.force_login(stranger)
+        self.assertEqual(self.client.post(path, {'status': 'onhold', 'current_status': 'progress'}).status_code, 404)
+
+        self.client.force_login(self.user)
+        self.order.notes = 'Keep this note'
+        self.order.save(update_fields=['notes'])
+        response = self.client.post(path, {'status': 'done', 'current_status': 'progress'})
+        self.assertEqual(response.json(), {'status': 'done'})
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.notes, 'Keep this note')
+        self.assertEqual(self.order.status, 'done')
+        self.assertContains(self.client.get(reverse('doneLeadTask')), path)
+        self.assertEqual(self.client.post(path, {'status': 'onhold', 'current_status': 'progress'}).status_code, 409)
+        self.assertTrue(Service.objects.filter(pk=self.service.pk).exists())
+
+    def test_inline_cancellation_with_refund_can_be_retried(self):
+        path = reverse('update_order_status', args=[self.order.pk])
+        data = {'status': 'cancelled', 'current_status': 'progress', 'refund_amount': '150'}
+        self.assertEqual(self.client.post(path, data).status_code, 422)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, 'progress')
+
+        data['refund_date'] = '2026-12-16'
+        for _ in range(2):
+            self.assertEqual(self.client.post(path, data).json(), {'status': 'cancelled'})
+        payment = Payment.objects.get(leadtask=self.order)
+        self.assertEqual(payment.amount, 150)
+        self.assertTrue(payment.is_refund)
+        self.assertFalse(payment.is_checked)
+
     def test_new_service_can_be_reordered_before_existing_service(self):
         data = self.invoice_data([(self.service, 2)])
         data.update({

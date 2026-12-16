@@ -1,5 +1,8 @@
 """Unified save helpers for edit leadtask / invoice page."""
+from datetime import datetime, time
+
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
 from .calendar_sync import sync_payment_event, sync_service_event
 from .forms import LeadTaskForm, ServiceForm
@@ -25,6 +28,15 @@ def _service_position(raw, default):
     except (ValueError, TypeError):
         return default
     return value if 0 < value <= 2147483647 else default
+
+
+def record_cancellation_refund(order, amount, refund_date):
+    payment = Payment.objects.create(
+        leadtask=order, amount=amount,
+        date=timezone.make_aware(datetime.combine(refund_date, time.min)),
+        is_refund=True, is_checked=False,
+    )
+    sync_payment_event(payment)
 
 
 def _save_existing_services(request, leadtask, seen_ids):
@@ -175,20 +187,10 @@ def save_invoice_from_post(request, leadtask):
         refund_amount = request.POST.get('refund_amount', '').strip()
         refund_date = request.POST.get('refund_date', '').strip()
         if refund_amount and refund_date:
-            from datetime import datetime as dt
-            from django.utils import timezone
             try:
                 amount = int(''.join(c for c in refund_amount if c.isdigit()) or '0')
-                d = dt.strptime(refund_date, '%Y-%m-%d')
-                aware = timezone.make_aware(dt.combine(d.date(), dt.min.time()))
-                payment = Payment.objects.create(
-                    leadtask=updated,
-                    amount=amount,
-                    date=aware,
-                    is_refund=True,
-                    is_checked=False,
-                )
-                sync_payment_event(payment)
+                date = datetime.strptime(refund_date, '%Y-%m-%d').date()
+                record_cancellation_refund(updated, amount, date)
             except (ValueError, TypeError):
                 pass
 

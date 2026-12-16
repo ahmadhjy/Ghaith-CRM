@@ -86,6 +86,19 @@ class EhkinaWhatsAppLine(models.Model):
         return self.number
 
 
+class BlacklistedPhone(models.Model):
+    phone_key = models.CharField(max_length=15, unique=True)
+    added_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f'+{self.phone_key}'
+
+
+class EhkinaIgnoredConversation(models.Model):
+    conversation_id = models.CharField(max_length=128, unique=True)
+    blocked_phone = models.ForeignKey(BlacklistedPhone, on_delete=models.CASCADE)
+
+
 class SophiaSyncState(models.Model):
     """Singleton row holding the global watermark for the Sophia daily chat pull."""
 

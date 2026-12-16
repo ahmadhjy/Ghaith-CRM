@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 from requests import Response
 
-from display.models import AhkinaDailyReport, AhkinaSummaryRetry, Department, EhkinaWhatsAppLine, Lead, LeadPassenger
+from display.models import AhkinaDailyReport, AhkinaSummaryRetry, BlacklistedPhone, Department, EhkinaWhatsAppLine, Lead, LeadPassenger
 from display.services.ahkina import AhkinaError, refresh_summary, sync_report
 from tasks.models import LeadTask
 
@@ -72,6 +72,47 @@ class AhkinaIntegrationTests(TestCase):
         self.assertRedirects(
             self.client.get(reverse('takeover_lead', args=[manual.pk])), reverse('takeover_list'),
         )
+
+    def test_blacklist_blocks_new_requests_and_keeps_existing_activity(self):
+        existing = self.send().json()['lead_id']
+        blacklist = reverse('phone_blacklist')
+        self.assertEqual(self.client.get(blacklist).status_code, 302)
+        self.client.force_login(self.agent)
+        self.assertRedirects(self.client.post(blacklist, {'phone': '00 961 (70) 123-456'}), blacklist)
+        self.assertRedirects(self.client.post(blacklist, {'phone': '+96170123456'}), blacklist)
+        self.assertEqual(BlacklistedPhone.objects.count(), 1)
+        self.assertContains(self.client.get(blacklist), '+96170123456')
+
+        blocked = {'lead_id': None, 'created': False, 'ignored': 'blacklisted_phone'}
+        response = self.send(conversation_id='blocked')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), blocked)
+        self.assertEqual(self.send(
+            conversation_id='blocked', event='message.created', direction='incoming', customer_phone='',
+        ).json(), blocked)
+        response = self.send(event='message.created', direction='incoming')
+        self.assertEqual(response.json(), {'lead_id': existing, 'created': False})
+        self.assertIsNotNone(Lead.objects.get(pk=existing).last_customer_message_at)
+        self.assertEqual(Lead.objects.count(), 1)
+        self.assertEqual(self.send(conversation_id='other', customer_phone='+96170123457').status_code, 201)
+
+    def test_monthly_count_is_personal_and_independent_of_the_status_tab(self):
+        other = User.objects.create_user(username='other-sales')
+        with patch('display.views.timezone.localdate', return_value=date(2026, 12, 15)):
+            fixtures = [
+                (self.agent, 'onhold', False, datetime(2026, 11, 30, 22, tzinfo=utc.utc)),
+                (self.agent, 'done', True, datetime(2026, 12, 15, 12, tzinfo=utc.utc)),
+                (self.agent, 'onhold', False, datetime(2026, 11, 30, 21, 59, tzinfo=utc.utc)),
+                (self.agent, 'onhold', False, datetime(2026, 12, 31, 22, tzinfo=utc.utc)),
+                (other, 'onhold', False, datetime(2026, 12, 15, 12, tzinfo=utc.utc)),
+            ]
+            for owner, status, archived, created_at in fixtures:
+                lead = Lead.objects.create(name='Monthly', assigned_to=owner, status=status, is_archived=archived)
+                Lead.objects.filter(pk=lead.pk).update(created_at=created_at)
+            self.client.force_login(self.agent)
+            page = self.client.get(reverse('display_data'), {'status': 'lost', 'search': 'missing'}, follow=True)
+            self.assertEqual(page.context['monthly_requests'], 2)
+            self.assertContains(page, 'requests created this month')
 
     def test_request_tabs_filter_and_count_search_results(self):
         stages = {

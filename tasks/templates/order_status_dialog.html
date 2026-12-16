@@ -1,0 +1,19 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'css/request-actions.css' %}">
+<dialog id="order-status-dialog" class="request-stage-dialog" aria-labelledby="order-status-heading">
+    <form id="order-status-form">
+        {% csrf_token %}
+        <h2 id="order-status-heading">Cancel order</h2>
+        <p>Enter refund details if a refund is due.</p>
+        <div class="req-field">
+            <label for="order-refund-amount">Refund amount (USD)</label>
+            <input id="order-refund-amount" name="refund_amount" type="number" min="0" step="1" max="2147483647">
+            <label for="order-refund-date">Refund date</label>
+            <input id="order-refund-date" name="refund_date" type="date">
+        </div>
+        <p id="order-status-error" role="alert"></p>
+        <button type="button" class="req-btn req-btn--outline" id="order-status-back">Go back</button>
+        <button type="submit" class="req-btn req-btn--primary">Cancel order</button>
+    </form>
+</dialog>
+<script src="{% static 'JS/order-status.js' %}" defer></script>

@@ -16,6 +16,7 @@ urlpatterns = [
     path('login/', auth_views.LoginView.as_view(), name='login_user'),
     path('logout/', views.logout_user, name='logout-user'),
     path('', views.display_data, name='display_data'),
+    path('blacklist/', views.phone_blacklist, name='phone_blacklist'),
     path('requests/<int:pk>/status/', ahkina_views.request_status, name='request_status'),
     path('requests/<int:pk>/summary/', ahkina_views.request_summary, name='request_summary'),
     path('requests/<int:pk>/earlier/', ahkina_views.earlier_requests, name='earlier_requests'),

@@ -1,6 +1,21 @@
 from django import forms
 from .constants import REQUEST_OUTCOME_REASONS
 from .models import Lead, Attachment, DailyReport, Offer, Department, get_destination_choices
+from .phone_utils import contact_phone_key
+
+
+class BlacklistedPhoneForm(forms.Form):
+    phone = forms.RegexField(
+        r'\A(?:\+|00)[0-9 ()-]+\Z', label='Phone number', max_length=40,
+        widget=forms.TextInput(attrs={'type': 'tel', 'placeholder': '+96170123456'}),
+        error_messages={'invalid': 'Enter a phone number with its international country code.'},
+    )
+
+    def clean_phone(self):
+        phone_key = contact_phone_key('', self.cleaned_data['phone'])
+        if not phone_key:
+            raise forms.ValidationError('Enter a valid international phone number.')
+        return phone_key
 
 
 def outcome_reason_field(stages, label):

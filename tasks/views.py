@@ -8,7 +8,7 @@ from .models import (
     Supplier, ClientMediaUploadLink, ClientMediaFile,
 )
 from .forms import (
-    TaskForm, LeadTaskForm, PaymentForm, AttachmentForm, ServiceForm,
+    TaskForm, LeadTaskForm, OrderStatusForm, PaymentForm, AttachmentForm, ServiceForm,
     TaskAttachmentForm, SupplierForm,
 )
 from django.utils import timezone
@@ -16,6 +16,7 @@ from django.http import JsonResponse, HttpResponseRedirect
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.forms import inlineformset_factory, formset_factory
 from django.utils.dateparse import parse_datetime
+from django.db import transaction
 from django.db.models import F, Q
 from django.views.decorators.http import require_GET, require_POST
 from collections import Counter
@@ -32,7 +33,7 @@ from datetime import datetime  # Make sure this line is included
 from dashboard.models import Event
 from .constants import get_supplier_choices, get_service_choices, effective_service_net, parse_money, service_has_issue_override
 from .calendar_sync import sync_payment_event, sync_service_event
-from .invoice_save import save_invoice_from_post
+from .invoice_save import record_cancellation_refund, save_invoice_from_post
 from .datetime_safety import get_leadtask_for_edit, services_for_leadtask
 from django.db.models.signals import post_save
 from django.dispatch import receiver
@@ -704,6 +705,11 @@ def _parse_filter_date(value):
         return None
 
 
+def orders_for_user(user):
+    orders = LeadTask.objects.all()
+    return orders if user.is_staff else orders.filter(assigned_to=user)
+
+
 @login_required(login_url="/login/")
 def current_leadtasks(request):
     status_choices = LeadTask.STATUS_CHOICES
@@ -718,10 +724,10 @@ def current_leadtasks(request):
     sold_from = _parse_filter_date(request.GET.get('sold_from'))
     sold_to = _parse_filter_date(request.GET.get('sold_to'))
 
-    if request.user.is_staff and not assigned_to_me:
-        lead_tasks = LeadTask.objects.all()
-    else:
-        lead_tasks = LeadTask.objects.filter(assigned_to=request.user)
+    visible_orders = orders_for_user(request.user)
+    if assigned_to_me and request.user.is_staff:
+        visible_orders = visible_orders.filter(assigned_to=request.user)
+    lead_tasks = visible_orders
 
     if selected_status in ('', 'default'):
         lead_tasks = lead_tasks.exclude(status='done')
@@ -766,11 +772,7 @@ def current_leadtasks(request):
         lead_tasks = lead_tasks.order_by('-pk')
 
     # Calculate counts for each status (include all tasks for counts)
-    if request.user.is_staff and not assigned_to_me:
-        all_lead_tasks = LeadTask.objects.all()
-    else:
-        all_lead_tasks = LeadTask.objects.filter(assigned_to=request.user)
-    status_counts = dict(Counter(all_lead_tasks.values_list('status', flat=True)))
+    status_counts = dict(Counter(visible_orders.values_list('status', flat=True)))
 
     return render(request, 'leadtasks.html', {
         'data': lead_tasks,
@@ -791,15 +793,34 @@ def current_leadtasks(request):
 def done_leadtasks(request):
     # Sort done LeadTasks from newest to oldest
     data = LeadTask.objects.filter(assigned_to=request.user, status='done').order_by('-pk')
-    return render(request, 'doneleadtasks.html', {'data': data})
+    return render(request, 'doneleadtasks.html', {'data': data, 'status_choices': LeadTask.STATUS_CHOICES})
+
+
+@login_required
+@require_POST
+def update_order_status(request, pk):
+    form = OrderStatusForm(request.POST)
+    if not form.is_valid():
+        return JsonResponse({'error': ' '.join(message for errors in form.errors.values() for message in errors)}, status=422)
+
+    data = form.cleaned_data
+    with transaction.atomic():
+        order = get_object_or_404(orders_for_user(request.user).select_for_update(), pk=pk)
+        if order.status == data['status']:
+            return JsonResponse({'status': order.status})
+        if order.status != data['current_status']:
+            return JsonResponse({'error': 'This order changed. Reload the page before changing its status.'}, status=409)
+        order.status = data['status']
+        order.save(update_fields=['status', 'updated_at'])
+        if order.status == 'cancelled' and data['refund_amount'] is not None:
+            record_cancellation_refund(order, data['refund_amount'], data['refund_date'])
+    return JsonResponse({'status': order.status})
 
 
 @login_required
 @require_GET
 def order_history(request, pk):
-    orders = LeadTask.objects.filter(lead__is_ehkina_pilot=False)
-    if not request.user.is_staff:
-        orders = orders.filter(assigned_to=request.user)
+    orders = orders_for_user(request.user).filter(lead__is_ehkina_pilot=False)
     current = get_object_or_404(
         orders.select_related('lead__accounting_client_link', 'accounting_sync__sales_invoice'), pk=pk,
     )

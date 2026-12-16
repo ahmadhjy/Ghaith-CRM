@@ -64,6 +64,20 @@ class LeadTaskForm(forms.ModelForm):
             )
 
 
+class OrderStatusForm(forms.Form):
+    status = forms.ChoiceField(choices=LeadTask.STATUS_CHOICES)
+    current_status = forms.CharField(max_length=100, required=False)
+    refund_amount = forms.IntegerField(required=False, min_value=0, max_value=2147483647)
+    refund_date = forms.DateField(required=False, input_formats=['%Y-%m-%d'])
+
+    def clean(self):
+        data = super().clean()
+        if data.get('status') == 'cancelled' and {'refund_amount', 'refund_date'} <= data.keys():
+            if (data['refund_amount'] is None) != (data['refund_date'] is None):
+                raise forms.ValidationError('Enter both the refund amount and date, or leave both blank.')
+        return data
+
+
 class ServiceForm(forms.ModelForm):
     class Meta:
         model = Service

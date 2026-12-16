@@ -39,7 +39,7 @@
                         <td data-label="Invoice ID">{{ d.pk }}</td>
                         <td data-label="Lead Name"><strong>{{ d.lead.name }}</strong></td>
                         <td data-label="Destination">{{ d.lead.requested_destinations|join:", "|default:"—" }}</td>
-                        <td data-label="Status"><span class="req-status-pill req-status-pill--{{ d.status }}">{{ d.status }}</span></td>
+                        <td data-label="Status">{% include 'order_status_select.html' with order=d %}</td>
                         <td data-label="Finalization Notes">{{ d.lead.finalization_notes|default:"—" }}</td>
                         <td data-label="Action">
                             <a href="{% url 'edit_lead_tasks' d.pk %}" class="req-btn req-btn--outline req-btn--sm">Edit</a>
@@ -55,5 +55,6 @@
     </div>
 </div>
 {% include 'shared/history_dialog.html' %}
+{% include 'order_status_dialog.html' %}
 </body>
 </html>
