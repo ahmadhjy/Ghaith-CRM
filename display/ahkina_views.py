@@ -5,6 +5,7 @@ from secrets import compare_digest
 
 from django import forms
 from django.contrib.auth.decorators import login_required
+from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -70,7 +71,11 @@ def apply_conversation_event(data, *, pilot_profile=None):
     whatsapp = data['channel'] == 'whatsapp'
     line = data['whatsapp_line']
     conversation_id = data['conversation_id']
-    lead = Lead.objects.select_for_update().filter(ahkina_conversation_id=conversation_id).first()
+    linked_requests = Lead.objects.select_for_update().filter(ahkina_conversation_id=conversation_id)
+    lead = linked_requests.first()
+    if lead is None:
+        # A concurrent branch may have moved the ID while this query waited on the old row.
+        lead = linked_requests.first()
     created = lead is None
     if lead and lead.is_ehkina_pilot != pilot:
         raise ValueError('Conversation belongs to a different integration scope.')
@@ -119,6 +124,8 @@ def apply_conversation_event(data, *, pilot_profile=None):
             whatsapp_received_on=line, destination=data['destination'],
             assigned_to_id=profile.user_id, department_id=profile.department_id,
         )
+    if lead.previous_ehkina_request_id and data['occurred_at'] < lead.created_at:
+        return lead, created
     if data['event'] == 'message.created' and data['actor'] != 'automation':
         field = ACTIVITY_FIELDS[data['direction']]
         previous = getattr(lead, field)
@@ -192,6 +199,34 @@ class InlineStatusForm(forms.Form):
 def requests_for_user(request):
     leads = Lead.objects.filter(assigned_to=request.user, is_archived=False)
     return leads.filter(is_ehkina_pilot=request.ehkina_pilot)
+
+
+@login_required
+@require_POST
+def start_new_ehkina_request(request, pk):
+    with transaction.atomic():
+        source = get_object_or_404(
+            Lead.objects.select_for_update(), pk=pk, assigned_to=request.user,
+            is_ehkina_pilot=request.ehkina_pilot,
+        )
+        if not source.ahkina_conversation_id:
+            if Lead.objects.filter(previous_ehkina_request=source).exists():
+                messages.info(request, 'A new request was already created from this one.')
+                return redirect('display_data')
+            return JsonResponse({'error': 'This request has no linked Ehkina conversation.'}, status=422)
+
+        Lead.objects.filter(pk=pk).update(ahkina_conversation_id=None, takeover=False)
+        new_request = Lead.objects.create(
+            previous_ehkina_request=source,
+            ahkina_conversation_id=source.ahkina_conversation_id,
+            name=source.name, phone=source.phone, country_code=source.country_code, email=source.email,
+            channel=source.channel, whatsapp_received_on=source.whatsapp_received_on,
+            assigned_to_id=source.assigned_to_id, department_id=source.department_id,
+            is_ehkina_pilot=source.is_ehkina_pilot, returning_request_reviewed=True, takeover=False,
+            status='onhold',
+        )
+    messages.success(request, f'Request #{new_request.pk} is now linked to this WhatsApp chat.')
+    return redirect('display_data')
 
 
 @login_required

@@ -73,6 +73,48 @@ class AhkinaIntegrationTests(TestCase):
             self.client.get(reverse('takeover_lead', args=[manual.pk])), reverse('takeover_list'),
         )
 
+    def test_branch_moves_live_chat_and_preserves_a_distinct_order_per_request(self):
+        source = Lead.objects.get(pk=self.send().json()['lead_id'])
+        self.client.force_login(self.agent)
+        def sell(lead):
+            return self.client.post(reverse('request_status', args=[lead.pk]), {
+                'stage': 'sold', 'selling_price': '500', 'net': '400',
+            })
+
+        self.assertEqual(sell(source).status_code, 200)
+        original_order = LeadTask.objects.get(lead=source)
+        self.assertContains(
+            self.client.get(reverse('display_data'), {'status': 'sold'}, follow=True), 'Start New Request',
+        )
+        url = reverse('start_new_ehkina_request', args=[source.pk])
+        self.assertEqual(self.client.get(url).status_code, 405)
+        for _ in range(2):
+            self.assertEqual(self.client.post(url).status_code, 302)
+        branch = Lead.objects.get(previous_ehkina_request=source)
+        source.refresh_from_db()
+        self.assertIsNone(source.ahkina_conversation_id)
+        self.assertEqual(source.request_stage, 'sold')
+        self.assertEqual(branch.request_stage, 'onhold')
+        self.assertFalse(LeadTask.objects.filter(lead=branch).exists())
+        self.assertFalse(branch.takeover)
+        self.assertTrue(branch.returning_request_reviewed)
+
+        self.assertEqual(self.send(event='message.created', direction='incoming').json()['lead_id'], branch.pk)
+        branch.refresh_from_db()
+        self.assertIsNone(branch.last_customer_message_at)
+        occurred_at = branch.created_at.isoformat()
+        self.assertEqual(self.send(
+            event='message.created', direction='incoming', occurred_at=occurred_at,
+        ).json()['lead_id'], branch.pk)
+        branch.refresh_from_db()
+        self.assertEqual(branch.last_customer_message_at, branch.created_at)
+        for _ in range(2):
+            self.assertEqual(sell(branch).status_code, 200)
+        new_order = LeadTask.objects.get(lead=branch)
+        self.assertNotEqual(original_order.pk, new_order.pk)
+        original_order.refresh_from_db()
+        self.assertEqual(original_order.lead_id, source.pk)
+
     def test_blacklist_blocks_new_requests_and_keeps_existing_activity(self):
         existing = self.send().json()['lead_id']
         blacklist = reverse('phone_blacklist')

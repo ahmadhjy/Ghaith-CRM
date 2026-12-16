@@ -7,6 +7,7 @@ class EhkinaPilotAccessMiddleware:
     allowed_views = frozenset({
         'display_data', 'request_status', 'request_summary', 'login_user', 'logout-user',
         'earlier_requests', 'resolve_returning_request',
+        'start_new_ehkina_request',
     })
 
     def __init__(self, get_response):

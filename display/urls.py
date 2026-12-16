@@ -19,6 +19,7 @@ urlpatterns = [
     path('blacklist/', views.phone_blacklist, name='phone_blacklist'),
     path('requests/<int:pk>/status/', ahkina_views.request_status, name='request_status'),
     path('requests/<int:pk>/summary/', ahkina_views.request_summary, name='request_summary'),
+    path('requests/<int:pk>/start-new/', ahkina_views.start_new_ehkina_request, name='start_new_ehkina_request'),
     path('requests/<int:pk>/earlier/', ahkina_views.earlier_requests, name='earlier_requests'),
     path('requests/<int:pk>/review/', ahkina_views.resolve_returning_request, name='resolve_returning_request'),
     path('api/integrations/ahkina/events/', ahkina_views.ahkina_webhook, name='ahkina_webhook'),

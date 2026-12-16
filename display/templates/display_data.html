@@ -112,7 +112,10 @@
                                 </div>
                             </div>
                         </td>
-                        <td data-label="Created">{{ d.created_at|date:"j M Y" }}</td>
+                        <td data-label="Created">
+                            {{ d.created_at|date:"j M Y" }}
+                            {% if not pending_review %}{% include 'shared/start_ehkina_request.html' with lead=d %}{% endif %}
+                        </td>
                         {% if pending_review %}
                         <td data-label="Review">
                             <button type="button" class="req-btn req-btn--outline req-btn--sm"

@@ -151,6 +151,10 @@ def get_destination_choices():
 class Lead(models.Model):
     is_ehkina_pilot = models.BooleanField(default=False, editable=False)
     ahkina_conversation_id = models.CharField(max_length=128, null=True, blank=True, unique=True)
+    previous_ehkina_request = models.OneToOneField(
+        'self', on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+        related_name='next_ehkina_request',
+    )
     chat_summary_generated_at = models.DateTimeField(null=True, blank=True)
     reason_of_travel = models.TextField(blank=True, null=True)
     why_this_destination = models.TextField(blank=True, null=True)
