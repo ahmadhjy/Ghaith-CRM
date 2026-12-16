@@ -67,13 +67,14 @@ For the pilot, please test one inbound message, one agent reply, an automated ou
 
 Ghaith sends `GET https://app.ehkina.com/api/integrations/v1/conversations/{conversation_id}/summary` with the Ehkina-issued bearer token. The conversation ID comes from the webhook and is URL-encoded in the path. The CRM pulls the summary when an agent clicks Sync Summary and after a lead transitions to Sold, Lost, or Unqualified.
 
-Ehkina generates summaries in English on demand. It returns the cached summary when it covers the latest message and regenerates it after newer messages arrive.
+Ghaith also sends the request creation timestamp as a `from` query parameter in ISO 8601 UTC, with fractional seconds. Summarize only messages at or after that timestamp through the time of the call. Return `from` in the ready response with the exact timestamp used. Cache by conversation ID and start timestamp, and refresh the cached summary when newer eligible messages arrive. This lets separate CRM requests use the same WhatsApp conversation.
 
 ```json
 {
   "conversation_id": "ehkina-conv-2555",
   "lead_id": "77",
   "status": "ready",
+  "from": "2026-12-06T12:00:00.000000Z",
   "summary": "Customer asked about a Dubai trip in December.",
   "language": "en",
   "generated_at": "2026-12-07T09:12:04.000Z",
@@ -82,9 +83,9 @@ Ehkina generates summaries in English on demand. It returns the cached summary w
 }
 ```
 
-- **200 ready** · The CRM verifies the conversation ID and generation timestamp and saves the newer summary. Matching uses the webhook conversation ID.
+- **200 ready** · The CRM verifies the conversation ID, applied start timestamp and generation timestamp before saving the newer summary.
 - **202 pending** · The CRM waits for `Retry-After` (10 seconds in the Ehkina contract) before checking again. The CRM keeps the existing preview during generation.
-- **200 empty** · There are no messages yet. The CRM leaves any saved summary intact.
+- **200 empty** · There are no messages within the requested time range. The CRM leaves any saved summary intact.
 - **401 / 404 / 429** · Check the configured API token for 401 and conversation or line access for 404. For 429, use `Retry-After` when provided. Ehkina documents a 120 requests per minute limit.
 
 Summary retries run independently of lead status changes. If the summary is still preparing after the retry window, an agent can request it again from Requests.

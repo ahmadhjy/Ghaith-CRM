@@ -383,6 +383,7 @@ class AhkinaIntegrationTests(TestCase):
         for text in ('Offer Sent', 'Postponed', 'Third Follow-up', 'https://wa.me/96170123456'):
             self.assertContains(page, text)
         old = {'status': 'ready', 'conversation_id': 'chat-9', 'summary': 'Old', 'generated_at': '2025-11-20T09:00:00Z'}
+        old['from'] = lead.created_at.isoformat()
         new = old | {'summary': 'Current', 'generated_at': '2025-11-20T10:00:00Z'}
         with patch('display.services.ahkina.requests.get', side_effect=[
             vendor_response(200, new), vendor_response(200, old),
@@ -391,7 +392,7 @@ class AhkinaIntegrationTests(TestCase):
             self.assertEqual(response.json()['summary'], 'Current')
             refresh_summary(lead)
         self.assertEqual(fetch.call_args.args, ('https://example.com/conversations/chat-9/summary',))
-        self.assertIsNone(fetch.call_args.kwargs['params'])
+        self.assertEqual(fetch.call_args.kwargs['params'], {'from': lead.created_at.isoformat()})
         self.assertEqual(fetch.call_args.kwargs['headers']['Authorization'], 'Bearer test-egress-token')
         lead.refresh_from_db()
         self.assertEqual(lead.chat_summary, 'Current')
@@ -404,6 +405,7 @@ class AhkinaIntegrationTests(TestCase):
         pending = {'conversation_id': 'chat-9', 'status': 'pending', 'retry_after_seconds': 99}
         ready = {
             'conversation_id': 'chat-9', 'status': 'ready',
+            'from': lead.created_at.isoformat(),
             'summary': 'Latest summary', 'generated_at': '2026-01-01T08:00:00Z',
         }
         with patch('display.services.ahkina.requests.get', side_effect=[
@@ -427,6 +429,30 @@ class AhkinaIntegrationTests(TestCase):
         lead.refresh_from_db()
         self.assertEqual(lead.chat_summary, 'Latest summary')
         self.assertFalse(AhkinaSummaryRetry.objects.exists())
+
+    def test_unscoped_summary_is_rejected_for_a_branched_request(self):
+        source = Lead.objects.get(pk=self.send().json()['lead_id'])
+        self.client.force_login(self.agent)
+        self.client.post(reverse('start_new_ehkina_request', args=[source.pk]))
+        branch = Lead.objects.get(previous_ehkina_request=source)
+        ready = {
+            'conversation_id': 'chat-9', 'status': 'ready', 'summary': 'A summary',
+            'generated_at': branch.created_at.isoformat(),
+        }
+        responses = [
+            vendor_response(200, ready),
+            vendor_response(200, ready | {'from': source.created_at.isoformat()}),
+            vendor_response(200, ready | {'from': branch.created_at.isoformat()}),
+        ]
+        with patch('display.services.ahkina.requests.get', side_effect=responses) as fetch:
+            path = reverse('request_summary', args=[branch.pk])
+            for _ in range(2):
+                self.assertEqual(self.client.post(path).status_code, 502)
+                branch.refresh_from_db()
+                self.assertFalse(branch.chat_summary)
+            self.assertEqual(self.client.post(path).json()['summary'], 'A summary')
+        for call in fetch.call_args_list:
+            self.assertEqual(call.kwargs['params'], {'from': branch.created_at.isoformat()})
 
     def test_empty_summary_keeps_existing_preview(self):
         self.send()

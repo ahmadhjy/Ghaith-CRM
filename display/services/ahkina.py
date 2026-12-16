@@ -2,7 +2,7 @@
 
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timezone as utc
 from math import ceil
 from urllib.parse import quote, urlsplit
 
@@ -117,7 +117,8 @@ def refresh_summary(lead):
     conversation_id = lead.ahkina_conversation_id
     if not conversation_id:
         raise AhkinaError('This lead is not linked to Ehkina.')
-    data = get_json('SUMMARY', conversation_id=conversation_id)
+    start = lead.created_at.astimezone(utc.utc)
+    data = get_json('SUMMARY', conversation_id=conversation_id, params={'from': start.isoformat()})
     if data.get('status') == 'empty' and data.get('conversation_id', conversation_id) == conversation_id:
         return 'empty'
     if data.get('conversation_id') != conversation_id:
@@ -126,6 +127,12 @@ def refresh_summary(lead):
     if (data.get('status') != 'ready' or not isinstance(summary, str)
             or not summary.strip() or len(summary) > 50_000):
         raise AhkinaError('Ehkina did not return a usable summary for this conversation.')
+    try:
+        applied_start = timestamp(data.get('from'))
+    except ValueError:
+        applied_start = None
+    if applied_start != start:
+        raise AhkinaError('Ehkina did not confirm the date range for this request. The summary was not saved.')
     try:
         generated_at = timestamp(data.get('generated_at'))
     except ValueError as exc:
