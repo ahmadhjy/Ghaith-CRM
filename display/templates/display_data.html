@@ -66,8 +66,6 @@
                     <tr>
                         <th>Name</th>
                         <th>Destinations</th>
-                        <th>Agent</th>
-                        <th>WhatsApp Line</th>
                         <th>Last Customer Msg</th>
                         <th>Last Agent Action</th>
                         <th>Status</th>
@@ -79,10 +77,15 @@
                 <tbody>
                     {% for d in data %}
                     <tr class="{% if d.is_overdue %}overdue-lead{% elif d.sold %}sold{% elif d.lost %}lost{% else %}{{ d.status }}{% endif %}">
-                        <td data-label="Name"><strong>{% if d.whatsapp_chat_url %}<a href="{{ d.whatsapp_chat_url }}" target="_blank" rel="noopener noreferrer">{{ d.name }}</a>{% else %}{{ d.name }}{% endif %}</strong></td>
+                        {% with chat_url=d.whatsapp_chat_url %}
+                        <td data-label="Name">
+                            {% if chat_url %}<a href="{{ chat_url }}" target="_blank" rel="noopener noreferrer">{% endif %}
+                            <strong>{{ d.name }}</strong>
+                            {% if d.phone %}<span class="req-lead-passengers" dir="ltr">{{ d.phone }}</span>{% endif %}
+                            {% if chat_url %}</a>{% endif %}
+                        </td>
+                        {% endwith %}
                         <td data-label="Destinations">{{ d.requested_destinations|join:", "|default:"—" }}</td>
-                        <td data-label="Agent">{{ d.assigned_to.get_full_name|default:d.assigned_to.username }}</td>
-                        <td data-label="WhatsApp Line">{{ d.whatsapp_received_on|default:"—" }}</td>
                         <td data-label="Last Customer Msg">{% if d.last_customer_message_at %}{{ d.last_customer_message_at|date:"j M Y, H:i" }}{% else %}—{% endif %}</td>
                         <td data-label="Last Agent Action">{% if d.last_agent_action_at %}{{ d.last_agent_action_at|date:"j M Y, H:i" }}{% else %}—{% endif %}</td>
                         <td data-label="Status">
@@ -135,7 +138,7 @@
                         {% endif %}
                     </tr>
                     {% empty %}
-                    <tr><td colspan="{% if pending_review %}10{% elif request.ehkina_pilot %}9{% else %}11{% endif %}"><div class="req-empty"><i class="fas fa-inbox"></i>{% if pending_review %}No returning requests to review.{% else %}No requests found.{% endif %}</div></td></tr>
+                    <tr><td colspan="{% if pending_review %}8{% elif request.ehkina_pilot %}7{% else %}9{% endif %}"><div class="req-empty"><i class="fas fa-inbox"></i>{% if pending_review %}No returning requests to review.{% else %}No requests found.{% endif %}</div></td></tr>
                     {% endfor %}
                 </tbody>
             </table>
