@@ -389,7 +389,7 @@ def display_data(request):
     ).count()
     reviewable = requests_with_review_state(requests_for_user(request))
     pending_count = reviewable.filter(needs_returning_review=True).count()
-    leads = reviewable.filter(needs_returning_review=pending_review).select_related('department').order_by('-created_at')
+    leads = reviewable.filter(needs_returning_review=pending_review).select_related('assigned_to').order_by('-created_at')
 
     if search_query:
         leads = leads.filter(
