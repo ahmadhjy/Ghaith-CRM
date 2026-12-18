@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 from requests import Response
 
-from display.models import AhkinaDailyReport, AhkinaSummaryRetry, BlacklistedPhone, Department, EhkinaWhatsAppLine, Lead, LeadPassenger
+from display.models import ActiveEhkinaChat, AhkinaDailyReport, AhkinaSummaryRetry, BlacklistedPhone, Department, EhkinaWhatsAppLine, Lead, LeadPassenger
 from display.services.ahkina import AhkinaError, refresh_summary, sync_report
 from tasks.models import LeadTask
 
@@ -72,6 +72,116 @@ class AhkinaIntegrationTests(TestCase):
         self.assertRedirects(
             self.client.get(reverse('takeover_lead', args=[manual.pk])), reverse('takeover_list'),
         )
+
+    def test_transfer_active_chat_uses_the_original_request_until_expiry(self):
+        source = Lead.objects.get(pk=self.send().json()['lead_id'])
+        old_order = LeadTask.objects.create(lead=source, assigned_to=self.agent, status='progress')
+        other = User.objects.create_user(username='new-agent')
+        profile = other.crm_profile
+        profile.department = self.agent.crm_profile.department
+        profile.save()
+        line = EhkinaWhatsAppLine.objects.create(user=other, number='+96181111111').number
+        self.client.force_login(self.agent)
+        self.assertEqual(self.client.post(reverse('qualify_lead', args=[source.pk]), {
+            'name': source.name, 'assigned_to': other.pk, 'submit_assign': '1',
+        }).status_code, 302)
+        source.refresh_from_db()
+        self.assertEqual(source.assigned_to, other)
+        self.assertEqual(source.ahkina_conversation_id, 'chat-9')
+        self.assertEqual(source.status, 'onhold')
+
+        returning = self.send(conversation_id='transfer', whatsapp_line=line, occurred_at=timezone.now().isoformat())
+        pending_id = returning.json()['lead_id']
+        self.client.force_login(other)
+        path = reverse('activate_returning_chat', args=[pending_id, source.pk])
+        self.assertRedirects(self.client.post(path), reverse('active_chats'))
+        self.assertFalse(Lead.objects.filter(pk=pending_id).exists())
+        self.assertContains(self.client.get(reverse('active_chats')), line)
+        inbound = timezone.now()
+        payload = dict(conversation_id='transfer', whatsapp_line=line, event='message.created')
+        self.assertEqual(self.send(
+            **payload, direction='incoming', occurred_at=inbound.isoformat(), customer_phone='',
+        ).json()['lead_id'], source.pk)
+        source.refresh_from_db()
+        self.assertEqual(source.last_message_direction, 'inbound')
+        self.assertEqual(source.next_action_due_at, inbound + timezone.timedelta(minutes=15))
+        old_order.refresh_from_db()
+        self.assertEqual(old_order.lead_id, source.pk)
+
+        self.assertEqual(self.send(
+            **payload, direction='outgoing', actor='agent', occurred_at=timezone.now().isoformat(),
+        ).json()['lead_id'], source.pk)
+        source.refresh_from_db()
+        self.assertEqual(source.last_message_direction, 'outbound')
+        self.assertIsNone(source.next_action_due_at)
+        activity = reverse('request_chat_activity')
+        self.assertEqual(self.client.get(activity, {'id': source.pk}).json()[str(source.pk)], {
+            'direction': 'outbound', 'due': '', 'due_label': '',
+        })
+        self.client.force_login(self.agent)
+        self.assertEqual(self.client.get(activity, {'id': source.pk, 'performance': '1'}).json(), {})
+        self.client.force_login(other)
+        self.assertEqual(self.send(
+            conversation_id='another-line-chat', whatsapp_line=line, occurred_at=timezone.now().isoformat(),
+        ).json()['lead_id'], source.pk)
+        self.assertEqual(Lead.objects.count(), 1)
+
+        with patch('display.ahkina_views.timezone.now', return_value=timezone.now() + timezone.timedelta(days=3, minutes=1)):
+            self.assertContains(self.client.get(reverse('active_chats')), 'No active chats.')
+            self.assertEqual(self.send(
+                **payload, direction='incoming', occurred_at=timezone.now().isoformat(), customer_phone='',
+            ).status_code, 201)
+
+    def test_manual_termination_stops_routing_messages_to_the_original_request(self):
+        source = Lead.objects.get(pk=self.send().json()['lead_id'])
+        line = self.payload['whatsapp_line']
+        now = timezone.now()
+        alias = ActiveEhkinaChat.objects.create(
+            conversation_id='active', request=source, whatsapp_line=line,
+            expires_at=now + timezone.timedelta(days=3),
+        )
+        self.client.force_login(self.agent)
+        self.assertRedirects(
+            self.client.post(reverse('terminate_active_chat', args=[source.pk])), reverse('active_chats'),
+        )
+        alias.refresh_from_db()
+        self.assertLessEqual(alias.expires_at, timezone.now())
+        self.assertEqual(self.send(
+            conversation_id=alias.conversation_id, event='message.created', direction='incoming',
+            occurred_at=timezone.now().isoformat(),
+        ).status_code, 201)
+
+    def test_blacklist_action_removes_provisional_requests_and_preserves_orders(self):
+        source = Lead.objects.get(pk=self.send().json()['lead_id'])
+        self.client.force_login(self.agent)
+        other = Lead.objects.create(name='An inquiry', phone='+96170123457', assigned_to=self.agent)
+        self.assertRedirects(self.client.post(reverse('blacklist_request', args=[other.pk])),
+                             reverse('display_data'), fetch_redirect_response=False)
+        self.assertFalse(Lead.objects.filter(pk=other.pk).exists())
+        order = LeadTask.objects.create(lead=source, assigned_to=self.agent, status='progress')
+        self.client.post(reverse('blacklist_request', args=[source.pk]))
+        source.refresh_from_db()
+        self.assertTrue(source.is_archived)
+        self.assertTrue(LeadTask.objects.filter(pk=order.pk, lead=source).exists())
+        self.assertEqual(BlacklistedPhone.objects.count(), 2)
+
+    def test_performance_is_restricted_and_filters_across_agents(self):
+        path = reverse('ghaith_performance')
+        for username in ('agent', 'accounting', 'other-admin'):
+            user = User.objects.get_or_create(username=username)[0]
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(path).status_code, 403)
+        allowed = User.objects.create_user(username='sara')
+        self.client.force_login(allowed)
+        source = Lead.objects.get(pk=self.send().json()['lead_id'])
+        Lead.objects.filter(pk=source.pk).update(created_at=datetime(2026, 12, 18, 12, tzinfo=utc.utc))
+        page = self.client.get(path, {'date_from': '2026-12-18', 'date_to': '2026-12-18'})
+        self.assertContains(page, 'Ghaith Performance')
+        self.assertContains(page, self.payload['whatsapp_line'])
+        self.assertEqual(page.context['performance_totals']['total'], 1)
+        self.assertEqual(page.context['agent_stats'][0]['assigned_to__username'], self.agent.username)
+        filtered = self.client.get(path, {'date_to': '2026-12-17'})
+        self.assertEqual(filtered.context['performance_totals']['total'], 0)
 
     def test_branch_moves_live_chat_and_preserves_a_distinct_order_per_request(self):
         source = Lead.objects.get(pk=self.send().json()['lead_id'])

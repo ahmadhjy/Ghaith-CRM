@@ -11,20 +11,23 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.dateformat import format as date_format
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from display.constants import EHKINA_PHONE_PATTERN, REQUEST_OUTCOME_REASONS
 from display.forms import outcome_notes, outcome_reason_field
 from display.lead_errors import LeadSyncError
-from display.models import BlacklistedPhone, CrmUserProfile, EhkinaIgnoredConversation, Lead
+from display.models import ActiveEhkinaChat, BlacklistedPhone, CrmUserProfile, EhkinaIgnoredConversation, Lead
 from display.phone_utils import contact_phone_key
+from display.permissions import user_can_view_ghaith_performance
 from display.request_review import requests_with_review_state
 from display.services.ahkina import AhkinaError, SummaryPending, config, request_summary_refresh, timestamp
 from display.services.lead_close_deal import apply_close_deal
 
 CHANNELS = {'whatsapp': 'Whatsapp', 'facebook': 'Facebook', 'instagram': 'Instagram'}
 ACTIVITY_FIELDS = {'incoming': 'last_customer_message_at', 'outgoing': 'last_agent_action_at'}
+ACTIVE_CHAT_TIMEOUT = timezone.timedelta(days=3)
 REQUEST_STAGES = [
     (value, label) for value, label in Lead.STATUS_CHOICES if value != 'finalized'
 ] + [('sold', 'Sold'), ('lost', 'Lost')]
@@ -76,19 +79,36 @@ def apply_conversation_event(data, *, pilot_profile=None):
     if lead is None:
         # A concurrent branch may have moved the ID while this query waited on the old row.
         lead = linked_requests.first()
+    now = timezone.now()
+    phone = data['customer_phone']
+    alias = None
+    if lead is None and whatsapp:
+        alias = ActiveEhkinaChat.objects.filter(conversation_id=conversation_id).first()
+        if alias:
+            if alias.whatsapp_line != line:
+                raise ValueError('This conversation is already linked to a different WhatsApp line.')
+            owner = Lead.objects.select_for_update().get(pk=alias.request_id)
+            alias.refresh_from_db(fields=['expires_at'])
+            if owner.is_ehkina_pilot != pilot:
+                raise ValueError('Conversation belongs to a different integration scope.')
+            if alias.expires_at > now:
+                lead = owner
+            elif data['occurred_at'] <= alias.expires_at:
+                return owner, False
+            elif not phone and owner.contact_phone_key:
+                phone = '+' + owner.contact_phone_key
     created = lead is None
     if lead and lead.is_ehkina_pilot != pilot:
         raise ValueError('Conversation belongs to a different integration scope.')
     if lead and pilot and (
-        lead.assigned_to_id != pilot_profile.user_id or lead.whatsapp_received_on != line
+        lead.assigned_to_id != pilot_profile.user_id or (alias is None and lead.whatsapp_received_on != line)
     ):
         raise ValueError('Conversation is outside the configured pilot account and line.')
-    if lead and whatsapp and lead.whatsapp_received_on and lead.whatsapp_received_on != line:
+    if lead and whatsapp and alias is None and lead.whatsapp_received_on and lead.whatsapp_received_on != line:
         raise ValueError('This conversation is already linked to a different WhatsApp line.')
     if created:
         if EhkinaIgnoredConversation.objects.filter(conversation_id=conversation_id).exists():
             return None, False
-        phone = data['customer_phone']
         if phone:
             blocked_phone = BlacklistedPhone.objects.filter(phone_key=contact_phone_key('', phone)).first()
             if blocked_phone:
@@ -112,8 +132,27 @@ def apply_conversation_event(data, *, pilot_profile=None):
                     profile = eligible.filter(ahkina_agent_id=data['assigned_agent_id']).first()
                 if profile is None:
                     raise ValueError('Map the assigned agent to an active CRM user and department first.')
-        if whatsapp and not data['customer_phone']:
+        if whatsapp and not phone:
             raise ValueError('A WhatsApp customer phone is required to create the lead.')
+        if whatsapp:
+            active = ActiveEhkinaChat.objects.filter(
+                request__contact_phone_key=contact_phone_key('', phone),
+                request__is_ehkina_pilot=pilot, expires_at__gt=now,
+            )
+            if pilot:
+                active = active.filter(request__assigned_to=profile.user)
+            target = active.order_by('-expires_at').first()
+            if target:
+                lead = Lead.objects.select_for_update().get(pk=target.request_id)
+                if ActiveEhkinaChat.objects.filter(pk=target.pk, expires_at__gt=now).exists():
+                    ActiveEhkinaChat.objects.update_or_create(
+                        conversation_id=conversation_id,
+                        defaults={'request': lead, 'whatsapp_line': line, 'expires_at': target.expires_at},
+                    )
+                    created = False
+                else:
+                    lead = None
+    if lead is None:
         country_code = data['country_code'] or ('+961' if phone.startswith('+961') else '')
         lead = Lead.objects.create(
             ahkina_conversation_id=conversation_id,
@@ -131,6 +170,10 @@ def apply_conversation_event(data, *, pilot_profile=None):
         previous = getattr(lead, field)
         if previous is None or previous < data['occurred_at']:
             Lead.objects.filter(pk=lead.pk).update(**{field: data['occurred_at']})
+            new_expiry = data['occurred_at'] + ACTIVE_CHAT_TIMEOUT
+            ActiveEhkinaChat.objects.filter(
+                request=lead, expires_at__gt=now, expires_at__lt=new_expiry,
+            ).update(expires_at=new_expiry)
     return lead, created
 
 
@@ -216,6 +259,8 @@ def start_new_ehkina_request(request, pk):
             return JsonResponse({'error': 'This request has no linked Ehkina conversation.'}, status=422)
 
         Lead.objects.filter(pk=pk).update(ahkina_conversation_id=None, takeover=False)
+        now = timezone.now()
+        ActiveEhkinaChat.objects.filter(request=source, expires_at__gt=now).update(expires_at=now)
         new_request = Lead.objects.create(
             previous_ehkina_request=source,
             ahkina_conversation_id=source.ahkina_conversation_id,
@@ -239,7 +284,109 @@ def earlier_requests(request, pk):
     )
     if not request.user.is_staff or request.ehkina_pilot:
         matches = matches.filter(assigned_to=request.user)
-    return render(request, 'request_history_rows.html', {'matches': matches.order_by('-pk')})
+    return render(request, 'request_history_rows.html', {'matches': matches.order_by('-pk'), 'returning': lead})
+
+
+@login_required
+@require_POST
+def activate_returning_chat(request, pk, original_pk):
+    with transaction.atomic():
+        owned = Lead.objects.filter(assigned_to=request.user, is_ehkina_pilot=request.ehkina_pilot)
+        locked = {lead.pk: lead for lead in owned.select_for_update().filter(pk__in=[pk, original_pk]).order_by('pk')}
+        pending, original = locked.get(pk), locked.get(original_pk)
+        if (not pending or not original or original.pk >= pending.pk
+                or not pending.contact_phone_key or pending.contact_phone_key != original.contact_phone_key
+                or pending.channel != CHANNELS['whatsapp'] or not pending.whatsapp_received_on
+                or not requests_with_review_state(owned.filter(is_archived=False)).filter(
+                    pk=pk, needs_returning_review=True,
+                ).exists()):
+            return JsonResponse({'error': 'Choose an earlier request for the same customer assigned to you.'}, status=422)
+        if pending.leadtask_set.exists():
+            return JsonResponse({'error': 'This request already has an order and must be kept.'}, status=409)
+
+        expires_at = timezone.now() + ACTIVE_CHAT_TIMEOUT
+        ActiveEhkinaChat.objects.filter(request=original, expires_at__gt=timezone.now()).update(expires_at=expires_at)
+        ActiveEhkinaChat.objects.update_or_create(
+            conversation_id=pending.ahkina_conversation_id,
+            defaults={'request': original, 'whatsapp_line': pending.whatsapp_received_on, 'expires_at': expires_at},
+        )
+        activity = {}
+        for field in ACTIVITY_FIELDS.values():
+            current, incoming = getattr(original, field), getattr(pending, field)
+            if incoming and (not current or current < incoming):
+                activity[field] = incoming
+        if activity:
+            Lead.objects.filter(pk=original.pk).update(**activity)
+        pending.delete()
+    messages.success(request, f'Chat linked to request #{original.pk}.')
+    return redirect('active_chats')
+
+
+@login_required
+@require_GET
+def active_chats(request):
+    chats = ActiveEhkinaChat.objects.filter(
+        request__assigned_to=request.user, request__is_ehkina_pilot=request.ehkina_pilot, expires_at__gt=timezone.now(),
+    ).select_related('request').order_by('expires_at', 'pk')
+    return render(request, 'active_chats.html', {'chats': chats})
+
+
+@login_required
+@require_GET
+def request_chat_activity(request):
+    ids = request.GET.getlist('id')
+    if len(ids) > 50 or any(not value.isascii() or not value.isdigit() or len(value) > 18 for value in ids):
+        return JsonResponse({'error': 'Invalid request IDs.'}, status=400)
+    visible = Lead.objects.filter(pk__in=ids, is_ehkina_pilot=request.ehkina_pilot)
+    if request.GET.get('performance') != '1' or not user_can_view_ghaith_performance(request.user):
+        visible = visible.filter(assigned_to=request.user)
+    result = {}
+    for lead in visible:
+        due = lead.next_action_due_at
+        result[lead.pk] = {
+            'direction': lead.last_message_direction,
+            'due': due.isoformat() if due else '',
+            'due_label': date_format(timezone.localtime(due), 'j M, H:i') if due else '',
+        }
+    response = JsonResponse(result)
+    response['Cache-Control'] = 'no-store'
+    return response
+
+
+@login_required
+@require_POST
+def terminate_active_chat(request, pk):
+    with transaction.atomic():
+        original = get_object_or_404(Lead.objects.select_for_update(), pk=pk, assigned_to=request.user,
+                                     is_ehkina_pilot=request.ehkina_pilot)
+        now = timezone.now()
+        ActiveEhkinaChat.objects.filter(request=original, expires_at__gt=now).update(expires_at=now)
+    return redirect('active_chats')
+
+
+@login_required
+@require_POST
+def blacklist_request(request, pk):
+    with transaction.atomic():
+        lead = get_object_or_404(requests_for_user(request).select_for_update(), pk=pk)
+        if not lead.contact_phone_key:
+            messages.error(request, 'Add a valid customer phone number before blacklisting this request.')
+            return redirect('display_data')
+        blocked_phone, _ = BlacklistedPhone.objects.get_or_create(phone_key=lead.contact_phone_key)
+        if lead.leadtask_set.exists():
+            Lead.objects.filter(pk=pk).update(is_archived=True, takeover=False)
+            messages.info(request, 'Number blacklisted. The request was archived to keep its linked orders.')
+        else:
+            conversation_ids = list(lead.active_ehkina_chats.values_list('conversation_id', flat=True))
+            if lead.ahkina_conversation_id:
+                conversation_ids.append(lead.ahkina_conversation_id)
+            EhkinaIgnoredConversation.objects.bulk_create([
+                EhkinaIgnoredConversation(conversation_id=conversation_id, blocked_phone=blocked_phone)
+                for conversation_id in set(conversation_ids)
+            ], ignore_conflicts=True)
+            lead.delete()
+            messages.success(request, 'Number blacklisted and request deleted.')
+    return redirect('display_data')
 
 
 @login_required

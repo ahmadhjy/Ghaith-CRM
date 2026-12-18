@@ -1,0 +1,26 @@
+<section class="req-card">
+    <div class="req-card__head">
+        <div>
+            <h2 class="req-card__title">Agent performance</h2>
+            <p class="req-card__sub">Counts use the selected creation dates and current owner. Offer stage includes Offer Sent and follow-ups. Conversion is Sold ÷ (Sold + Lost).</p>
+        </div>
+    </div>
+    <div class="req-table-wrap">
+        <table class="req-table">
+            <thead>
+                <tr><th>Agent</th><th>Total</th><th>Open</th><th>Offer stage</th><th>Follow-ups</th><th>Sold</th><th>Lost</th><th>Unqualified</th><th>Conversion</th><th>Replied</th><th>Awaiting reply</th><th>Overdue</th></tr>
+            </thead>
+            <tbody>
+                {% for row in agent_stats %}
+                <tr>
+                    <td data-label="Agent">{% if row.assigned_to__first_name or row.assigned_to__last_name %}{{ row.assigned_to__first_name }} {{ row.assigned_to__last_name }}{% else %}{{ row.assigned_to__username }}{% endif %}</td>
+                    {% include 'shared/ghaith_performance_cells.html' %}
+                </tr>
+                {% empty %}<tr><td colspan="12">No requests match the filters.</td></tr>{% endfor %}
+            </tbody>
+            <tfoot>
+                <tr><th scope="row">Team</th>{% include 'shared/ghaith_performance_cells.html' with row=performance_totals %}</tr>
+            </tfoot>
+        </table>
+    </div>
+</section>

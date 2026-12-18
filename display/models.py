@@ -283,10 +283,10 @@ class Lead(models.Model):
                 kwargs['update_fields'] = {*saved_fields, 'contact_phone_key'}
         if original is not None:
             self._refresh_ahkina_summary = (
-                self.ahkina_conversation_id
-                and self.request_stage in {'sold', 'lost', 'done'}
+                self.request_stage in {'sold', 'lost', 'done'}
                 and self.request_stage != original.request_stage
                 and (saved_fields is None or {'status', 'sold', 'lost'}.intersection(saved_fields))
+                and (self.ahkina_conversation_id or self.active_ehkina_chats.filter(expires_at__gt=timezone.now()).exists())
             )
             if original.status == 'onhold' and self.status != 'onhold':
                 self.status_changed_at = timezone.now()
@@ -301,7 +301,7 @@ class Lead(models.Model):
                 self.moved_to_negotiation = True  # Mark as moved to negotiation
 
             if original.assigned_to != self.assigned_to:
-                self.assigned_at = timezone.now().date()
+                self.assigned_at = timezone.now()
 
             if original.takeover is False and self.takeover is True:
                 self.takeover_added_at = timezone.now()
@@ -319,6 +319,22 @@ class Lead(models.Model):
                     status="onhold"
                 )
         super(Lead, self).save(*args, **kwargs)
+
+    @property
+    def last_message_direction(self):
+        if not self.last_customer_message_at and not self.last_agent_action_at:
+            return ''
+        if self.last_customer_message_at and (
+            not self.last_agent_action_at or self.last_customer_message_at > self.last_agent_action_at
+        ):
+            return 'inbound'
+        return 'outbound'
+
+    @property
+    def next_action_due_at(self):
+        if self.last_message_direction == 'inbound':
+            return self.last_customer_message_at + timezone.timedelta(minutes=15)
+        return None
 
     @property
     def requested_destinations(self):
@@ -365,6 +381,13 @@ class Lead(models.Model):
 
     def get_numeric_profit(self):
         return int(re.sub(r'\D', '', self.profit)) if self.profit else 0
+
+
+class ActiveEhkinaChat(models.Model):
+    conversation_id = models.CharField(max_length=128, unique=True)
+    request = models.ForeignKey(Lead, on_delete=models.CASCADE, related_name='active_ehkina_chats')
+    whatsapp_line = models.CharField(max_length=30)
+    expires_at = models.DateTimeField(db_index=True)
 
 
 class LeadPassenger(models.Model):

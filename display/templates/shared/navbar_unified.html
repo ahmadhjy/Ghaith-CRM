@@ -37,6 +37,11 @@
     <a class="app-nav__item" href="{% url 'stats_dashboard' %}">
       <i class="fas fa-chart-line"></i><span>Ghaith Dashboard</span>
     </a>
+    {% if user_can_view_ghaith_performance %}
+    <a class="app-nav__item" href="{% url 'ghaith_performance' %}">
+      <i class="fas fa-chart-bar" aria-hidden="true"></i><span>Ghaith Performance</span>
+    </a>
+    {% endif %}
     <a class="app-nav__item" href="{% url 'calendar' %}">
       <i class="fas fa-home"></i><span>User Dashboard</span>
     </a>
@@ -55,6 +60,9 @@
     </a>
     <a class="app-nav__item" href="{% url 'phone_blacklist' %}">
       <i class="fas fa-ban" aria-hidden="true"></i><span>Blacklist</span>
+    </a>
+    <a class="app-nav__item" href="{% url 'active_chats' %}">
+      <i class="fas fa-comments" aria-hidden="true"></i><span>Active Chats</span>
     </a>
 
     <div class="app-nav__section-label">Work</div>

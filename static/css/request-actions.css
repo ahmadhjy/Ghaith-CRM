@@ -96,3 +96,20 @@
 #request-stage-error {
     color: #9b2424;
 }
+.request-chat-activity {
+    display: flex;
+    width: fit-content;
+    flex-direction: column;
+    margin-top: .25rem;
+    padding: .2rem .5rem;
+    border-radius: .4rem;
+    background: #fff4d9;
+    color: #784b00;
+    font-size: .75rem;
+    line-height: 1.3;
+}
+
+.request-chat-activity[hidden] { display: none; }
+.request-chat-activity--overdue { background: #ffe1e1; color: #991b1b; }
+.request-chat-activity--replied { background: #dcfce7; color: #166534; }
+.request-blacklist-dot { color: #111; }

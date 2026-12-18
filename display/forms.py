@@ -1,4 +1,5 @@
 from django import forms
+from django.contrib.auth.models import User
 from .constants import REQUEST_OUTCOME_REASONS
 from .models import Lead, Attachment, DailyReport, Offer, Department, get_destination_choices
 from .phone_utils import contact_phone_key
@@ -16,6 +17,28 @@ class BlacklistedPhoneForm(forms.Form):
         if not phone_key:
             raise forms.ValidationError('Enter a valid international phone number.')
         return phone_key
+
+
+class PerformanceDateForm(forms.Form):
+    date_from = forms.DateField(required=False, label='From', widget=forms.DateInput(attrs={'type': 'date'}))
+    date_to = forms.DateField(required=False, label='To', widget=forms.DateInput(attrs={'type': 'date'}))
+    department = forms.ModelChoiceField(
+        queryset=Department.objects.all(), required=False, empty_label='All departments',
+    )
+    agent = forms.ModelChoiceField(
+        queryset=(
+            User.objects.filter(current__isnull=False).exclude(crm_profile__ehkina_pilot=True)
+            .distinct().order_by('username')
+        ),
+        required=False, empty_label='All agents',
+    )
+
+    def clean(self):
+        data = super().clean()
+        start, end = data.get('date_from'), data.get('date_to')
+        if start and end and start > end:
+            self.add_error('date_to', 'The end date must be on or after the start date.')
+        return data
 
 
 def outcome_reason_field(stages, label):
@@ -132,6 +155,9 @@ class QualificationForm(LeadDestinationForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields['assigned_to'].queryset = self.fields['assigned_to'].queryset.filter(
+            is_active=True,
+        ).exclude(crm_profile__ehkina_pilot=True)
         self.fields['department'].queryset = Department.objects.filter(is_active=True).order_by('sort_order', 'name')
         self.fields['department'].required = False
 

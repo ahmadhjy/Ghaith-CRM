@@ -1,8 +1,10 @@
 from django.shortcuts import render, redirect, get_object_or_404
+from urllib.parse import urlencode
 from django.contrib.auth import logout
 from .constants import REQUEST_OUTCOME_REASONS
 from .forms import (
     BlacklistedPhoneForm,
+    PerformanceDateForm,
     LeadForm,
     AttachmentForm,
     SearchLeadsForm,
@@ -14,6 +16,7 @@ from .forms import (
     OfferForm,
 )
 from .models import (
+    ActiveEhkinaChat,
     BlacklistedPhone,
     Lead,
     Attachment,
@@ -27,7 +30,8 @@ from .models import (
 from .passengers import save_lead_passengers
 from .phone_utils import build_full_phone, find_duplicate_leads, local_phone_part
 from .request_review import requests_with_review_state
-from django.db.models import Q
+from .permissions import user_can_view_ghaith_performance
+from django.db.models import Exists, OuterRef, Q, Subquery
 from datetime import date, datetime
 from dateutil.relativedelta import relativedelta
 from django.contrib.auth.decorators import login_required
@@ -51,6 +55,7 @@ import json, calendar
 from django.contrib.auth.models import User  # Import User model
 from django.db.models import FloatField, Value
 from django.db.models.functions import Cast
+from django.core.exceptions import PermissionDenied
 from django.views.decorators.http import require_http_methods
 
 
@@ -153,11 +158,23 @@ def create_lead(request, pk=None):
 
 @login_required(login_url="/login")
 def qualify_lead(request, lead_id):
-    main_lead = Lead.objects.get(pk=lead_id)
+    candidates = Lead.objects.all()
+    if not user_can_view_ghaith_performance(request.user):
+        candidates = candidates.filter(assigned_to=request.user)
+    main_lead = get_object_or_404(candidates, pk=lead_id)
     if request.method == 'POST':
+        previous_assignee = main_lead.assigned_to_id
         form = QualificationForm(request.POST, instance=main_lead)
         if form.is_valid():
             lead = form.save(commit=False)
+            if lead.assigned_to_id != previous_assignee:
+                department = getattr(getattr(lead.assigned_to, 'crm_profile', None), 'department', None)
+                if department and department.is_active:
+                    lead.department = department
+            if 'submit_assign' in request.POST:
+                lead.save(update_fields=['assigned_to', 'assigned_at', 'department'])
+                messages.success(request, f'Request assigned to {lead.assigned_to.get_full_name() or lead.assigned_to.username}.')
+                return redirect('display_data')
             if lead.chat_summary:
                 lead.reason_of_travel = lead.chat_summary
             # Ensure default values for removed fields
@@ -369,7 +386,7 @@ REQUEST_TABS = {
 
 
 @login_required(login_url="/login/")
-def display_data(request):
+def display_data(request, performance=False):
     from display.ahkina_views import REQUEST_STAGES, requests_for_user
     from display.services.ahkina import configured
 
@@ -379,7 +396,9 @@ def display_data(request):
     if selected_status not in REQUEST_TABS:
         selected_status = 'all'
     search_query = request.GET.get('search', '')
-    pending_review = request.GET.get('review') == 'pending'
+    if performance and not user_can_view_ghaith_performance(request.user):
+        raise PermissionDenied
+    pending_review = not performance and request.GET.get('review') == 'pending'
 
     today = timezone.localdate()
     month_start, next_month = _aware_month_bounds(today.year, today.month)
@@ -389,7 +408,36 @@ def display_data(request):
     ).count()
     reviewable = requests_with_review_state(requests_for_user(request))
     pending_count = reviewable.filter(needs_returning_review=True).count()
-    leads = reviewable.filter(needs_returning_review=pending_review).order_by('-created_at')
+    leads = reviewable.filter(needs_returning_review=pending_review)
+    date_form = None
+    agent_stats = []
+    filter_query = ''
+    if performance:
+        leads = Lead.objects.filter(is_ehkina_pilot=False).select_related('assigned_to')
+        date_form = PerformanceDateForm(request.GET)
+        if date_form.is_valid():
+            start, end = date_form.cleaned_data['date_from'], date_form.cleaned_data['date_to']
+            department, agent = date_form.cleaned_data['department'], date_form.cleaned_data['agent']
+            if start:
+                leads = leads.filter(created_at__date__gte=start)
+            if end:
+                leads = leads.filter(created_at__date__lte=end)
+            if department:
+                leads = leads.filter(department=department)
+            if agent:
+                leads = leads.filter(assigned_to=agent)
+            filter_query = urlencode({
+                key: request.GET[key] for key in ('date_from', 'date_to', 'department', 'agent')
+                if request.GET.get(key)
+            })
+    active_links = ActiveEhkinaChat.objects.filter(request_id=OuterRef('pk'), expires_at__gt=timezone.now())
+    leads = leads.annotate(ehkina_summary_available=(
+        (Q(ahkina_conversation_id__isnull=False) & ~Q(ahkina_conversation_id=''))
+        | Exists(active_links)
+    ))
+    if performance:
+        leads = leads.annotate(active_whatsapp_line=Subquery(active_links.order_by('-pk').values('whatsapp_line')[:1]))
+    leads = leads.order_by('-created_at')
 
     if search_query:
         leads = leads.filter(
@@ -401,10 +449,39 @@ def display_data(request):
             Q(finalization_notes__icontains=search_query) |
             Q(chat_summary__icontains=search_query) |
             Q(whatsapp_received_on__icontains=search_query) |
+            Q(assigned_to__username__icontains=search_query) |
+            Q(assigned_to__first_name__icontains=search_query) |
+            Q(assigned_to__last_name__icontains=search_query) |
             Q(department__name__icontains=search_query)
         ).distinct()
 
     request_tabs = []
+    performance_totals = {}
+    if performance:
+        awaiting = Q(last_customer_message_at__isnull=False) & (
+            Q(last_agent_action_at__isnull=True) | Q(last_customer_message_at__gt=F('last_agent_action_at'))
+        )
+        metrics = {
+            'total': Count('pk', distinct=True),
+            'open': Count('pk', filter=REQUEST_TABS['all'][1], distinct=True),
+            'offers': Count('pk', filter=Q(status__in=('negotiation', *REQUEST_FOLLOW_UP_STAGES)), distinct=True),
+            'followups': Count('pk', filter=Q(status__in=REQUEST_FOLLOW_UP_STAGES), distinct=True),
+            'sold_total': Count('pk', filter=REQUEST_SOLD, distinct=True),
+            'lost_total': Count('pk', filter=REQUEST_LOST, distinct=True),
+            'unqualified': Count('pk', filter=REQUEST_UNQUALIFIED, distinct=True),
+            'replied': Count('pk', filter=Q(last_agent_action_at__isnull=False), distinct=True),
+            'awaiting': Count('pk', filter=awaiting, distinct=True),
+            'overdue': Count('pk', filter=awaiting & Q(
+                last_customer_message_at__lte=timezone.now() - timedelta(minutes=15),
+            ), distinct=True),
+        }
+        performance_totals = leads.aggregate(**metrics)
+        agent_stats = list(leads.values(
+            'assigned_to_id', 'assigned_to__username', 'assigned_to__first_name', 'assigned_to__last_name',
+        ).order_by().annotate(**metrics).order_by('-total', 'assigned_to__username'))
+        for row in [performance_totals, *agent_stats]:
+            closed = row['sold_total'] + row['lost_total']
+            row['conversion'] = round(100 * row['sold_total'] / closed, 1) if closed else None
     if not pending_review:
         counts = leads.aggregate(**{
             f'tab_{status}': Count('pk', filter=condition)
@@ -436,6 +513,11 @@ def display_data(request):
         'pending_review': pending_review,
         'pending_count': pending_count,
         'monthly_requests': monthly_requests,
+        'performance': performance,
+        'date_form': date_form,
+        'filter_query': filter_query,
+        'performance_totals': performance_totals,
+        'agent_stats': agent_stats,
     })
 
 

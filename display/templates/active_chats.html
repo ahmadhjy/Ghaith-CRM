@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+{% load static %}
+<html lang="en">
+<head>{% include 'shared/app_head.html' %}<title>Active Chats — Ghaith CRM</title>
+<link rel="stylesheet" href="{% static 'css/request-actions.css' %}"></head>
+<body>
+{% include 'navbar.html' %}
+<main class="req-wrap">
+    <header class="req-hero">
+        <div class="req-hero__content">
+            <h1 class="req-hero__title">Active Chats</h1>
+            <p class="req-hero__sub">Linked chats expire after three days without a customer or agent message.</p>
+        </div>
+    </header>
+    <div class="req-card req-table-wrap">
+        <table class="req-table">
+            <thead><tr><th>Request</th><th>WhatsApp line</th><th>Activity</th><th>Expires</th><th>Action</th></tr></thead>
+            <tbody>
+                {% for chat in chats %}
+                <tr>
+                    <td data-label="Request">
+                        {% if request.ehkina_pilot %}#{{ chat.request_id }}{% else %}
+                        <a href="{% url 'edit-model' chat.request_id %}">#{{ chat.request_id }}</a>
+                        {% endif %}
+                        {% if chat.request.whatsapp_chat_url %}
+                        <a href="{{ chat.request.whatsapp_chat_url }}" target="_blank" rel="noopener noreferrer">{{ chat.request.name }}</a>
+                        {% else %}{{ chat.request.name }}{% endif %}
+                    </td>
+                    <td data-label="WhatsApp line">{{ chat.whatsapp_line }}</td>
+                    <td data-label="Activity">{% include 'shared/request_chat_activity.html' with lead=chat.request %}</td>
+                    <td data-label="Expires">{{ chat.expires_at|date:"j M Y, H:i" }}</td>
+                    <td data-label="Action">
+                        <form method="post" action="{% url 'terminate_active_chat' chat.request_id %}"
+                              onsubmit="return confirm('End the active chats linked to this request?')">
+                            {% csrf_token %}<button class="req-btn req-btn--outline req-btn--sm">Terminate</button>
+                        </form>
+                    </td>
+                </tr>
+                {% empty %}<tr><td colspan="5">No active chats.</td></tr>{% endfor %}
+            </tbody>
+        </table>
+    </div>
+</main>
+<script src="{% static 'JS/request-chat-activity.js' %}" defer></script>
+</body>
+</html>

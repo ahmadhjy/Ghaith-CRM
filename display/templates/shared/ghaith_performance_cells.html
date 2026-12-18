@@ -1,0 +1,11 @@
+<td data-label="Total">{{ row.total }}</td>
+<td data-label="Open">{{ row.open }}</td>
+<td data-label="Offer stage">{{ row.offers }}</td>
+<td data-label="Follow-ups">{{ row.followups }}</td>
+<td data-label="Sold">{{ row.sold_total }}</td>
+<td data-label="Lost">{{ row.lost_total }}</td>
+<td data-label="Unqualified">{{ row.unqualified }}</td>
+<td data-label="Conversion">{% if row.conversion is not None %}{{ row.conversion }}%{% else %}—{% endif %}</td>
+<td data-label="Replied">{{ row.replied }}</td>
+<td data-label="Awaiting reply">{{ row.awaiting }}</td>
+<td data-label="Overdue">{{ row.overdue }}</td>

@@ -114,7 +114,8 @@ def get_json(resource, *, conversation_id=None, params=None):
 
 
 def refresh_summary(lead):
-    conversation_id = lead.ahkina_conversation_id
+    active_chat = lead.active_ehkina_chats.filter(expires_at__gt=timezone.now()).order_by('-pk').first()
+    conversation_id = active_chat.conversation_id if active_chat else lead.ahkina_conversation_id
     if not conversation_id:
         raise AhkinaError('This lead is not linked to Ehkina.')
     start = lead.created_at.astimezone(utc.utc)
@@ -139,7 +140,14 @@ def refresh_summary(lead):
         raise AhkinaError('Ehkina did not include a valid summary timestamp.') from exc
     if generated_at > timezone.now() + timezone.timedelta(minutes=5):
         raise AhkinaError('Ehkina returned a summary timestamp in the future.')
-    Lead.objects.filter(pk=lead.pk, ahkina_conversation_id=conversation_id).filter(
+    linked = Lead.objects.filter(pk=lead.pk)
+    if active_chat:
+        linked = linked.filter(
+            active_ehkina_chats__pk=active_chat.pk, active_ehkina_chats__expires_at__gt=timezone.now(),
+        )
+    else:
+        linked = linked.filter(ahkina_conversation_id=conversation_id)
+    linked.filter(
         Q(chat_summary_generated_at__isnull=True) | Q(chat_summary_generated_at__lt=generated_at),
     ).update(chat_summary=summary.strip(), chat_summary_generated_at=generated_at)
     return 'ready'

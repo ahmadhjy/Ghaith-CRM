@@ -54,8 +54,10 @@
                     </div>
                     {% include 'shared/request_destinations.html' %}
                     <div class="req-field">
-                        <label for="id_assigned_to">Assigned To</label>
+                        <label for="id_assigned_to">Assign to</label>
                         {{ form.assigned_to }}
+                        {{ form.assigned_to.errors }}
+                        <button type="submit" class="req-btn req-btn--outline req-btn--sm" name="submit_assign">Save assignment</button>
                     </div>
                     <div class="req-field req-field--full">
                         <label for="id_finalization_notes">What Happened</label>
