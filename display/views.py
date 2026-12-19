@@ -410,6 +410,7 @@ def display_data(request, performance=False):
     pending_count = reviewable.filter(needs_returning_review=True).count()
     leads = reviewable.filter(needs_returning_review=pending_review)
     date_form = None
+    performance_period = ''
     agent_stats = []
     filter_query = ''
     if performance:
@@ -417,7 +418,15 @@ def display_data(request, performance=False):
         date_form = PerformanceDateForm(request.GET)
         if date_form.is_valid():
             start, end = date_form.cleaned_data['date_from'], date_form.cleaned_data['date_to']
+            year = date_form.cleaned_data['year']
             department, agent = date_form.cleaned_data['department'], date_form.cleaned_data['agent']
+            if not start and not end:
+                if year:
+                    leads = leads.filter(created_at__year=year)
+                    performance_period = str(year)
+                else:
+                    start, end = month_start.date(), (next_month - timedelta(days=1)).date()
+                    performance_period = month_start.strftime('%B %Y')
             if start:
                 leads = leads.filter(created_at__date__gte=start)
             if end:
@@ -427,7 +436,7 @@ def display_data(request, performance=False):
             if agent:
                 leads = leads.filter(assigned_to=agent)
             filter_query = urlencode({
-                key: request.GET[key] for key in ('date_from', 'date_to', 'department', 'agent')
+                key: request.GET[key] for key in ('date_from', 'date_to', 'year', 'department', 'agent')
                 if request.GET.get(key)
             })
     active_links = ActiveEhkinaChat.objects.filter(request_id=OuterRef('pk'), expires_at__gt=timezone.now())
@@ -515,6 +524,7 @@ def display_data(request, performance=False):
         'monthly_requests': monthly_requests,
         'performance': performance,
         'date_form': date_form,
+        'performance_period': performance_period,
         'filter_query': filter_query,
         'performance_totals': performance_totals,
         'agent_stats': agent_stats,

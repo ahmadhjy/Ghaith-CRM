@@ -1,7 +1,7 @@
 <section class="req-card">
     <div class="req-card__head">
         <div>
-            <h2 class="req-card__title">Agent performance</h2>
+            <h2 class="req-card__title">Agent performance{% if performance_period %} · {{ performance_period }}{% endif %}</h2>
             <p class="req-card__sub">Counts use the selected creation dates and current owner. Offer stage includes Offer Sent and follow-ups. Conversion is Sold ÷ (Sold + Lost).</p>
         </div>
     </div>

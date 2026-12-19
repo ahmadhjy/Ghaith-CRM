@@ -20,6 +20,7 @@ class BlacklistedPhoneForm(forms.Form):
 
 
 class PerformanceDateForm(forms.Form):
+    year = forms.IntegerField(required=False, min_value=1, max_value=9999)
     date_from = forms.DateField(required=False, label='From', widget=forms.DateInput(attrs={'type': 'date'}))
     date_to = forms.DateField(required=False, label='To', widget=forms.DateInput(attrs={'type': 'date'}))
     department = forms.ModelChoiceField(

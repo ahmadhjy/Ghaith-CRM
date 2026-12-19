@@ -62,6 +62,7 @@
                 {% if performance %}
                 <div class="req-filter-group">{{ date_form.date_from.label_tag }} {{ date_form.date_from }} {{ date_form.date_from.errors }}</div>
                 <div class="req-filter-group">{{ date_form.date_to.label_tag }} {{ date_form.date_to }} {{ date_form.date_to.errors }}</div>
+                <div class="req-filter-group">{{ date_form.year.label_tag }} {{ date_form.year }} {{ date_form.year.errors }}<small>Used when From and To are blank.</small></div>
                 <div class="req-filter-group">{{ date_form.department.label_tag }} {{ date_form.department }} {{ date_form.department.errors }}</div>
                 <div class="req-filter-group">{{ date_form.agent.label_tag }} {{ date_form.agent }} {{ date_form.agent.errors }}</div>
                 {% endif %}

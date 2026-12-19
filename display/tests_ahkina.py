@@ -182,6 +182,15 @@ class AhkinaIntegrationTests(TestCase):
         self.assertEqual(page.context['agent_stats'][0]['assigned_to__username'], self.agent.username)
         filtered = self.client.get(path, {'date_to': '2026-12-17'})
         self.assertEqual(filtered.context['performance_totals']['total'], 0)
+        older = Lead.objects.create(name='Earlier request', assigned_to=self.agent)
+        Lead.objects.filter(pk=older.pk).update(created_at=datetime(2026, 11, 18, 12, tzinfo=utc.utc))
+        with patch('display.views.timezone.localdate', return_value=date(2026, 12, 19)):
+            monthly = self.client.get(path)
+            self.assertContains(monthly, 'Agent performance · December 2026')
+            self.assertEqual(monthly.context['performance_totals']['total'], 1)
+            yearly = self.client.get(path, {'year': 2026})
+            self.assertEqual(yearly.context['performance_totals']['total'], 2)
+            self.assertContains(yearly, 'status=sold&amp;year=2026')
 
     def test_branch_moves_live_chat_and_preserves_a_distinct_order_per_request(self):
         source = Lead.objects.get(pk=self.send().json()['lead_id'])
