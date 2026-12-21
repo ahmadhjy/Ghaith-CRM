@@ -120,3 +120,8 @@
 .request-quick-fields select, .request-quick-fields textarea { max-width: 100%; }
 .request-quick-wide { grid-column: 1 / -1; }
 .request-quick-fields [hidden] { display: none; }
+
+#request-stage-notes[hidden] { display: none; }
+.request-chat-activity--waiting { background: #ffedd5; color: #9a3412; }
+.req-table tbody tr.request-row--waiting > td { background: #fff7ed; }
+.req-table tbody tr.overdue-lead > td { background: #fff1f2; }

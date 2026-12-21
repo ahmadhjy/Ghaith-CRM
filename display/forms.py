@@ -151,6 +151,7 @@ class CreateLeadForm(LeadDestinationForm):
 
 
 class QualificationForm(LeadDestinationForm):
+    request_notes = forms.CharField(required=False, label='Notes', max_length=10000, widget=forms.Textarea(attrs={'rows': 3}))
     reasons = outcome_reason_field(('done',), 'Reasons for unqualifying')
 
     def clean(self):

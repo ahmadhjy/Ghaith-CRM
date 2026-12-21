@@ -127,6 +127,7 @@
                     {{ form.reasons.errors }}
                     {{ form.reasons }}
                 </fieldset>
+                <div id="unqualified-notes" hidden>{{ form.request_notes.as_field_group }}</div>
             </div>
             <div class="req-card__foot">
                 <button type="submit" class="req-btn req-btn--accent" name="submit_next"><i class="fas fa-arrow-right"></i> Next</button>
@@ -140,6 +141,14 @@
 </div>
 
 <script>
+const otherReason = document.querySelector('input[name="reasons"][value="Other"]');
+const notesField = document.getElementById('unqualified-notes');
+function updateUnqualifiedNotes() {
+    notesField.hidden = !otherReason.checked;
+    notesField.querySelector('textarea').disabled = notesField.hidden;
+}
+otherReason.addEventListener('change', updateUnqualifiedNotes);
+updateUnqualifiedNotes();
 document.getElementById("info_form").addEventListener("keydown", function(event) {
     if (event.key === "Enter") event.preventDefault();
 });

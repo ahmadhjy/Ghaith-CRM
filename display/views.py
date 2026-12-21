@@ -203,6 +203,8 @@ def qualify_lead(request, lead_id):
                 lead.sold = lead.lost = False
                 lead.status_changed_at = now()
                 lead.finalization_notes = form.cleaned_data['outcome_notes']
+                if 'Other' in form.cleaned_data['reasons'] and form.cleaned_data['request_notes']:
+                    lead.request_notes = form.cleaned_data['request_notes']
                 lead.save()
                 save_lead_passengers(lead, request.POST.getlist('passenger_names'))
                 return redirect('display_data')
@@ -482,7 +484,7 @@ def display_data(request, performance=False):
             'replied': Count('pk', filter=Q(last_agent_action_at__isnull=False), distinct=True),
             'awaiting': Count('pk', filter=awaiting, distinct=True),
             'overdue': Count('pk', filter=awaiting & Q(
-                last_customer_message_at__lte=timezone.now() - timedelta(minutes=15),
+                last_customer_message_at__lte=timezone.now() - timedelta(hours=1),
             ), distinct=True),
         }
         performance_totals = leads.aggregate(**metrics)

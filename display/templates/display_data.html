@@ -89,8 +89,7 @@
                         <th>Name</th>
                         <th>Destinations</th>
                         {% if performance %}<th>Agent</th><th>WhatsApp Line</th>{% endif %}
-                        <th>Last Customer Msg</th>
-                        <th>Last Agent Action</th>
+                        {% if performance %}<th>Last Customer Msg</th><th>Last Agent Action</th>{% endif %}
                         <th>Status</th>
                         <th>Chat Summary</th>
                         <th>Created</th>
@@ -102,7 +101,7 @@
                     <tr class="{% if d.sold %}sold{% elif d.lost %}lost{% else %}{{ d.status }}{% endif %}">
                         {% with chat_url=d.whatsapp_chat_url %}
                         <td data-label="Name">
-                            {% if chat_url %}<a href="{{ chat_url }}" target="_blank" rel="noopener noreferrer">{% endif %}
+                            {% if chat_url %}<a href="{{ chat_url }}" target="ghaith-whatsapp" referrerpolicy="no-referrer">{% endif %}
                             <strong>{{ d.name }}</strong>
                             {% if d.phone %}<span class="req-lead-passengers" dir="ltr">{{ d.phone }}</span>{% endif %}
                             {% if chat_url %}</a>{% endif %}
@@ -118,15 +117,15 @@
                         <td data-label="Agent">{{ d.assigned_to.get_full_name|default:d.assigned_to.username }}</td>
                         <td data-label="WhatsApp Line">{{ d.active_whatsapp_line|default:d.whatsapp_received_on|default:"—" }}</td>
                         {% endif %}
-                        <td data-label="Last Customer Msg">{% if d.last_customer_message_at %}{{ d.last_customer_message_at|date:"j M Y, H:i" }}{% else %}—{% endif %}</td>
-                        <td data-label="Last Agent Action">{% if d.last_agent_action_at %}{{ d.last_agent_action_at|date:"j M Y, H:i" }}{% else %}—{% endif %}</td>
+                        {% if performance %}<td data-label="Last Customer Msg">{% if d.last_customer_message_at %}{{ d.last_customer_message_at|date:"j M Y, H:i" }}{% else %}—{% endif %}</td>
+                        <td data-label="Last Agent Action">{% if d.last_agent_action_at %}{{ d.last_agent_action_at|date:"j M Y, H:i" }}{% else %}—{% endif %}</td>{% endif %}
                         <td data-label="Status">
                             {% if performance %}
                                 {% if d.request_stage == 'sold' %}Sold{% elif d.request_stage == 'lost' %}Lost{% else %}{{ d.get_status_display }}{% endif %}
                                 {% if d.is_archived %}<small>(Archived)</small>{% endif %}
                             {% elif pending_review %}<span>Pending review</span>{% else %}
                             <select class="req-select request-stage" aria-label="Status for {{ d.name }}" data-url="{% url 'request_status' d.pk %}" data-current="{{ d.request_stage }}"
-                                    data-selling="{{ d.selling_price }}" data-net="{{ d.net }}" data-follow-up="{{ d.follow_up|date:'Y-m-d' }}">
+                                    data-notes="{{ d.request_notes }}" data-selling="{{ d.selling_price }}" data-net="{{ d.net }}" data-follow-up="{{ d.follow_up|date:'Y-m-d' }}">
                                 {% if not d.request_stage or d.request_stage == 'finalized' %}<option value="" selected disabled>{{ d.get_status_display|default:"Select a status" }}</option>{% endif %}
                                 {% for value, label in request_stages %}
                                 <option value="{{ value }}" {% if d.request_stage == value %}selected{% endif %}>{{ label }}</option>
@@ -160,13 +159,13 @@
                         <td data-label="Review">
                             <button type="button" class="req-btn req-btn--outline req-btn--sm"
                                     data-history-url="{% url 'earlier_requests' d.pk %}{% if performance %}?performance=1{% endif %}"
-                                    data-history-title="Earlier requests for {{ d.name }}">
-                                <i class="fas fa-history" aria-hidden="true"></i> Earlier requests
+                                    data-history-title="Request history for {{ d.name }}">
+                                <i class="fas fa-history" aria-hidden="true"></i> History
                             </button>
                             {% if not performance %}<form method="post" action="{% url 'resolve_returning_request' d.pk %}" class="req-review-actions">
                                 {% csrf_token %}
-                                <button name="decision" value="keep" class="req-btn req-btn--primary req-btn--sm">Keep as new</button>
-                                <button name="decision" value="duplicate" class="req-btn req-btn--outline req-btn--sm">Archive duplicate</button>
+                                <button name="decision" value="keep" class="req-btn req-btn--primary req-btn--sm">Create New</button>
+                                <button name="decision" value="duplicate" class="req-btn req-btn--outline req-btn--sm">Archive</button>
                             </form>{% endif %}
                         </td>
                         {% elif not performance %}
@@ -192,7 +191,7 @@
                         {% endif %}
                     </tr>
                     {% empty %}
-                    <tr><td colspan="{% if performance %}{% if pending_review %}10{% else %}9{% endif %}{% elif pending_review or request.ehkina_pilot %}8{% else %}9{% endif %}"><div class="req-empty"><i class="fas fa-inbox"></i>{% if pending_review %}No returning requests to review.{% else %}No requests found.{% endif %}</div></td></tr>
+                    <tr><td colspan="{% if performance %}{% if pending_review %}10{% else %}9{% endif %}{% elif pending_review or request.ehkina_pilot %}6{% else %}7{% endif %}"><div class="req-empty"><i class="fas fa-inbox"></i>{% if pending_review %}No returning requests to review.{% else %}No requests found.{% endif %}</div></td></tr>
                     {% endfor %}
                 </tbody>
             </table>
@@ -235,6 +234,10 @@
         <div class="req-field" data-stage="followup" hidden>
             <label for="request-follow-up">Follow-up date</label>
             <input id="request-follow-up" type="date" name="follow_up_date">
+        </div>
+        <div class="req-field" id="request-stage-notes" hidden>
+            <label for="request-outcome-notes">Notes</label>
+            <textarea id="request-outcome-notes" name="request_notes" maxlength="10000" rows="3" disabled></textarea>
         </div>
         <p id="request-stage-error" role="alert"></p>
         <button type="button" class="req-btn req-btn--outline" id="request-stage-cancel">Cancel</button>

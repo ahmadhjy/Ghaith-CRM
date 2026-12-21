@@ -8,13 +8,20 @@
         const now = Date.now();
         for (const badge of badges) {
             const direction = badge.dataset.chatDirection;
-            const overdue = direction === 'inbound' && Date.parse(badge.dataset.chatDue) <= now;
+            const minutes = Math.max(0, Math.floor((now - Date.parse(badge.dataset.chatAt)) / 60000));
+            const waiting = direction === 'inbound' && minutes >= 20 && minutes < 60;
+            const overdue = direction === 'inbound' && minutes >= 60;
+            const elapsed = minutes < 1 ? 'just now' : minutes < 60 ? `${minutes} min ago`
+                : minutes < 1440 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m ago`
+                : `${Math.floor(minutes / 1440)}d ${Math.floor(minutes / 60) % 24}h ago`;
             badge.hidden = !direction;
             badge.closest('tr')?.classList.toggle('overdue-lead', overdue);
+            badge.closest('tr')?.classList.toggle('request-row--waiting', waiting);
+            badge.classList.toggle('request-chat-activity--waiting', waiting);
             badge.classList.toggle('request-chat-activity--replied', direction === 'outbound');
             badge.classList.toggle('request-chat-activity--overdue', overdue);
-            badge.querySelector('[data-chat-state]').textContent = direction === 'outbound'
-                ? 'Outbound · Replied' : (overdue ? 'Inbound · Reply overdue' : 'Inbound · Awaiting reply');
+            badge.querySelector('[data-chat-state]').textContent = Number.isFinite(minutes)
+                ? `${badge.dataset.chatLabel} · ${elapsed}` : badge.dataset.chatLabel;
         }
     }
 
@@ -33,10 +40,8 @@
                     const item = activity[badge.dataset.chatRequest];
                     if (!item) continue;
                     badge.dataset.chatDirection = item.direction;
-                    badge.dataset.chatDue = item.due;
-                    const label = badge.querySelector('[data-chat-due-label]');
-                    label.hidden = !item.due_label;
-                    label.textContent = item.due_label ? `Due ${item.due_label}` : '';
+                    badge.dataset.chatAt = item.activity_at;
+                    badge.dataset.chatLabel = item.label;
                 }
                 refresh();
             }

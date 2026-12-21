@@ -56,7 +56,7 @@ class RequestTableTests(TestCase):
         params = {'review': 'pending', 'search': 'Returning'}
         response = self.client.get(url, params)
         self.assertContains(response, 'Returning customer')
-        self.assertNotContains(response, 'Keep as new')
+        self.assertNotContains(response, '>Create New</button>')
         for kind in ('pdf', 'xlsx'):
             response = self.client.get(url, {**params, 'export': kind})
             self.assertEqual(response.status_code, 200)
@@ -78,8 +78,20 @@ class RequestTableTests(TestCase):
         with patch('display.models.Lead.is_overdue', True):
             response = self.client.get(reverse('display_data'), follow=True)
         self.assertContains(response, 'class="negotiation"')
-        self.assertContains(response, 'Outbound · Replied')
+        self.assertContains(response, 'You Replied')
+        self.assertNotContains(response, 'Last Customer Msg')
+        self.assertContains(response, 'target="ghaith-whatsapp"')
         self.assertNotContains(response, 'class="overdue-lead"')
+
+    def test_unqualified_other_saves_internal_notes(self):
+        self.client.force_login(self.agent)
+        response = self.client.post(reverse('request_status', args=[self.lead.pk]), {
+            'stage': 'done', 'reasons': ['Other'], 'request_notes': 'Customer asked to close the inquiry.',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.lead.refresh_from_db()
+        self.assertEqual(self.lead.finalization_notes, 'Other')
+        self.assertEqual(self.lead.request_notes, 'Customer asked to close the inquiry.')
 
     def test_admin_exports_selected_requests(self):
         self.client.force_login(User.objects.create_superuser('admin'))

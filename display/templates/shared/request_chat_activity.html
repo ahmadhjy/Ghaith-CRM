@@ -1,7 +1,6 @@
 <span class="request-chat-activity{% if lead.last_message_direction == 'outbound' %} request-chat-activity--replied{% endif %}"
       data-chat-request="{{ lead.pk }}" data-chat-url="{% url 'request_chat_activity' %}" data-chat-direction="{{ lead.last_message_direction }}"
-      data-chat-due="{{ lead.next_action_due_at|date:'c' }}"{% if performance %} data-chat-performance="1"{% endif %}
+      data-chat-at="{{ lead.chat_activity_at|date:'c' }}" data-chat-label="{{ lead.chat_activity_label }}"{% if performance %} data-chat-performance="1"{% endif %}
       {% if not lead.last_message_direction %}hidden{% endif %}>
-    <span data-chat-state>{% if lead.last_message_direction == 'outbound' %}Outbound · Replied{% else %}Inbound · Awaiting reply{% endif %}</span>
-    <small data-chat-due-label{% if not lead.next_action_due_at %} hidden{% endif %}>Due {{ lead.next_action_due_at|date:"j M, H:i" }}</small>
+    <span data-chat-state>{{ lead.chat_activity_label }}</span>
 </span>

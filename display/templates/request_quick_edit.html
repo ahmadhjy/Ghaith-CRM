@@ -10,7 +10,7 @@
         <div class="req-field">{{ form.phone.as_field_group }}</div>
         {% include 'shared/request_destinations.html' %}
         <div class="req-field">{{ status_form.stage.as_field_group }}</div>
-        <div class="req-field request-quick-wide">{{ form.request_notes.as_field_group }}</div>
+        <div class="req-field request-quick-wide" data-request-notes>{{ form.request_notes.as_field_group }}</div>
         <div class="req-field request-quick-wide" data-quick-stage="sold">
             {{ status_form.selling_price.as_field_group }}
             {{ status_form.net.as_field_group }}

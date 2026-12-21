@@ -12,7 +12,6 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.dateformat import format as date_format
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
@@ -237,6 +236,7 @@ class InlineStatusForm(forms.Form):
     selling_price = forms.DecimalField(max_digits=14, decimal_places=2, min_value=0, required=False)
     net = forms.DecimalField(max_digits=14, decimal_places=2, min_value=0, required=False)
     reasons = outcome_reason_field(REQUEST_OUTCOME_REASONS, 'Reasons')
+    request_notes = forms.CharField(required=False, max_length=10000)
     follow_up_date = forms.DateField(required=False, input_formats=['%Y-%m-%d'])
 
 
@@ -362,11 +362,11 @@ def request_chat_activity(request):
         )
     result = {}
     for lead in visible:
-        due = lead.next_action_due_at
+        activity_at = lead.chat_activity_at
         result[lead.pk] = {
             'direction': lead.last_message_direction,
-            'due': due.isoformat() if due else '',
-            'due_label': date_format(timezone.localtime(due), 'j M, H:i') if due else '',
+            'label': lead.chat_activity_label,
+            'activity_at': activity_at.isoformat() if activity_at else '',
         }
     response = JsonResponse(result)
     response['Cache-Control'] = 'no-store'
@@ -438,6 +438,8 @@ def save_request_stage(lead, data):
         lead.sold = lead.lost = False
         if stage == 'done':
             lead.finalization_notes = data['why']
+            if 'Other' in data['reasons'] and data.get('request_notes'):
+                lead.request_notes = data['request_notes']
         lead.status_changed_at = timezone.now()
         lead.save()
 

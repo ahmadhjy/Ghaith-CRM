@@ -40,7 +40,12 @@
     }
 
     content.addEventListener('change', event => {
-        if (event.target.name === 'stage') updateStage(event.target.form);
+        const input = event.target;
+        if (input.name === 'stage') updateStage(input.form);
+        if (input.name === 'reasons' && input.value === 'Other' && input.checked &&
+            input.form.elements.stage.value === 'done') {
+            input.form.querySelector('[data-request-notes] textarea').focus();
+        }
     });
 
     content.addEventListener('submit', async event => {

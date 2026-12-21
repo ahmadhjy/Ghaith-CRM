@@ -4,6 +4,8 @@
     const feedback = document.getElementById('request-stage-error');
     const fields = [...form.querySelectorAll('[data-stage]')];
     const csrf = form.elements.csrfmiddlewaretoken.value;
+    const notesField = document.getElementById('request-stage-notes');
+    const notes = form.elements.request_notes;
     let active;
     let saving = false;
 
@@ -38,6 +40,14 @@
         }
     }
 
+    function updateNotes() {
+        const other = form.querySelector('[data-stage="done"] [value="Other"]');
+        const show = active?.stage === 'done' && other?.checked;
+        notesField.hidden = !show;
+        notes.disabled = !show;
+    }
+    form.addEventListener('change', updateNotes);
+
     document.querySelectorAll('.request-stage').forEach(select => {
         select.addEventListener('change', () => {
             const stage = select.value;
@@ -60,6 +70,8 @@
                     input.required = !field.hidden && input.type !== 'checkbox';
                 }
             }
+            notes.value = select.dataset.notes;
+            updateNotes();
             select.value = select.dataset.current;
             dialog.showModal();
         });

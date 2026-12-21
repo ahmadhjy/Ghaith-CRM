@@ -332,9 +332,23 @@ class Lead(models.Model):
         return 'outbound'
 
     @property
+    def chat_activity_label(self):
+        if self.last_message_direction == 'outbound':
+            return 'You Replied'
+        if self.last_message_direction == 'inbound':
+            return 'Client Replied' if self.last_agent_action_at else 'New Request'
+        return ''
+
+    @property
+    def chat_activity_at(self):
+        if self.last_message_direction == 'inbound':
+            return self.last_customer_message_at
+        return self.last_agent_action_at
+
+    @property
     def next_action_due_at(self):
         if self.last_message_direction == 'inbound':
-            return self.last_customer_message_at + timezone.timedelta(minutes=15)
+            return self.last_customer_message_at + timezone.timedelta(hours=1)
         return None
 
     @property

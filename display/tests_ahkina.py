@@ -104,7 +104,7 @@ class AhkinaIntegrationTests(TestCase):
         ).json()['lead_id'], source.pk)
         source.refresh_from_db()
         self.assertEqual(source.last_message_direction, 'inbound')
-        self.assertEqual(source.next_action_due_at, inbound + timezone.timedelta(minutes=15))
+        self.assertEqual(source.next_action_due_at, inbound + timezone.timedelta(hours=1))
         old_order.refresh_from_db()
         self.assertEqual(old_order.lead_id, source.pk)
 
@@ -116,7 +116,7 @@ class AhkinaIntegrationTests(TestCase):
         self.assertIsNone(source.next_action_due_at)
         activity = reverse('request_chat_activity')
         self.assertEqual(self.client.get(activity, {'id': source.pk}).json()[str(source.pk)], {
-            'direction': 'outbound', 'due': '', 'due_label': '',
+            'direction': 'outbound', 'label': 'You Replied', 'activity_at': source.last_agent_action_at.isoformat(),
         })
         self.client.force_login(self.agent)
         self.assertEqual(self.client.get(activity, {'id': source.pk, 'performance': '1'}).json(), {})
