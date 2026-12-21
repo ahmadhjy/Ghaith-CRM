@@ -8,6 +8,7 @@
 {% include 'navbar.html' %}
 <main class="req-wrap">
     <header class="req-hero">
+        <div class="req-hero__bg" aria-hidden="true"></div>
         <div class="req-hero__content">
             <h1 class="req-hero__title">Blacklist</h1>
             <p class="req-hero__sub">Add staff and partner numbers to prevent new Ehkina requests from their conversations.</p>
@@ -34,12 +35,22 @@
         </div>
         <div class="req-table-wrap">
             <table class="req-table">
-                <thead><tr><th>Phone number</th><th>Date added</th></tr></thead>
+                <thead><tr><th>Phone number</th><th>Date added</th><th>Action</th></tr></thead>
                 <tbody>
                     {% for entry in numbers %}
-                    <tr><td data-label="Phone number">{{ entry }}</td><td data-label="Date added">{{ entry.added_at|date:"j M Y" }}</td></tr>
+                    <tr>
+                        <td data-label="Phone number">{{ entry }}</td>
+                        <td data-label="Date added">{{ entry.added_at|date:"j M Y" }}</td>
+                        <td data-label="Action">
+                            <form method="post" action="{% url 'unlist_phone' entry.pk %}">
+                                {% csrf_token %}
+                                <button type="submit" class="req-btn req-btn--outline req-btn--sm"
+                                        aria-label="Unlist {{ entry }}">Unlist</button>
+                            </form>
+                        </td>
+                    </tr>
                     {% empty %}
-                    <tr><td colspan="2">No blacklisted numbers yet.</td></tr>
+                    <tr><td colspan="3">No blacklisted numbers yet.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>

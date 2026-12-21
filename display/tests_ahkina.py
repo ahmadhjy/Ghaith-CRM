@@ -257,6 +257,20 @@ class AhkinaIntegrationTests(TestCase):
         original_order.refresh_from_db()
         self.assertEqual(original_order.lead_id, source.pk)
 
+    def test_unlisting_allows_previously_blocked_conversation_to_sync(self):
+        entry = BlacklistedPhone.objects.create(phone_key='96170123456')
+        self.assertEqual(self.send().json()['ignored'], 'blacklisted_phone')
+        url = reverse('unlist_phone', args=[entry.pk])
+        self.assertEqual(self.client.post(url).status_code, 302)
+        self.assertTrue(BlacklistedPhone.objects.filter(pk=entry.pk).exists())
+
+        self.client.force_login(self.agent)
+        self.assertContains(self.client.get(reverse('phone_blacklist')), url)
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertRedirects(self.client.post(url), reverse('phone_blacklist'))
+        self.assertFalse(BlacklistedPhone.objects.filter(pk=entry.pk).exists())
+        self.assertEqual(self.send().status_code, 201)
+
     def test_blacklist_blocks_new_requests_and_keeps_existing_activity(self):
         existing = self.send().json()['lead_id']
         blacklist = reverse('phone_blacklist')

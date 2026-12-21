@@ -56,7 +56,7 @@ from django.contrib.auth.models import User  # Import User model
 from django.db.models import FloatField, Value
 from django.db.models.functions import Cast
 from django.core.exceptions import PermissionDenied
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 
 def _aware_month_bounds(year, month):
@@ -566,6 +566,15 @@ def phone_blacklist(request):
 
     numbers = Paginator(BlacklistedPhone.objects.order_by('-added_at', '-pk'), 50)
     return render(request, 'phone_blacklist.html', {'form': form, 'numbers': numbers.get_page(request.GET.get('page'))})
+
+
+@login_required
+@require_POST
+def unlist_phone(request, pk):
+    entry = get_object_or_404(BlacklistedPhone, pk=pk)
+    entry.delete()
+    messages.success(request, 'Phone number removed from the blacklist.')
+    return redirect('phone_blacklist')
 
 
 @login_required(login_url="/login/")

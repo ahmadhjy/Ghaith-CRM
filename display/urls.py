@@ -18,6 +18,7 @@ urlpatterns = [
     path('', views.display_data, name='display_data'),
     path('ghaith-performance/', views.display_data, {'performance': True}, name='ghaith_performance'),
     path('blacklist/', views.phone_blacklist, name='phone_blacklist'),
+    path('blacklist/<int:pk>/unlist/', views.unlist_phone, name='unlist_phone'),
     path('requests/<int:pk>/quick-edit/', ahkina_views.request_quick_edit, name='request_quick_edit'),
     path('requests/<int:pk>/status/', ahkina_views.request_status, name='request_status'),
     path('requests/<int:pk>/summary/', ahkina_views.request_summary, name='request_summary'),
