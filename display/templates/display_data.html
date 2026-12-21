@@ -36,8 +36,20 @@
         </div>
     </header>
 
-    {% if performance %}{% include 'shared/ghaith_performance_stats.html' %}{% endif %}
+    {% if performance %}
+    {% include 'shared/ghaith_performance_stats.html' %}
+    <div class="req-filters">
+        {% if pending_review %}
+        <a class="req-btn req-btn--outline" href="?search={{ search_query|urlencode }}&amp;{{ filter_query }}">Back to Requests</a>
+        {% else %}
+        <a class="req-btn req-btn--outline" href="?review=pending&amp;search={{ search_query|urlencode }}&amp;{{ filter_query }}">Returning Requests ({{ pending_count }})</a>
+        {% endif %}
+        <a class="req-btn req-btn--outline" href="?export=pdf&amp;status={{ selected_status|urlencode }}&amp;search={{ search_query|urlencode }}{% if pending_review %}&amp;review=pending{% endif %}&amp;{{ filter_query }}">Export PDF</a>
+        <a class="req-btn req-btn--outline" href="?export=xlsx&amp;status={{ selected_status|urlencode }}&amp;search={{ search_query|urlencode }}{% if pending_review %}&amp;review=pending{% endif %}&amp;{{ filter_query }}">Export Excel</a>
+    </div>
+    {% endif %}
     <div class="req-card">
+        {% if performance and pending_review %}<h2>Returning Requests to Review</h2>{% endif %}
         {% if request_tabs %}
         <nav class="request-tabs" aria-label="Request status">
             {% for status, label, count in request_tabs %}
@@ -82,12 +94,12 @@
                         <th>Status</th>
                         <th>Chat Summary</th>
                         <th>Created</th>
-                        {% if pending_review %}<th>Review</th>{% elif not performance and not request.ehkina_pilot %}<th>Edit</th><th>Archive</th>{% endif %}
+                        {% if pending_review %}<th>Review</th>{% elif not performance %}<th>Edit</th>{% if not request.ehkina_pilot %}<th>Archive</th>{% endif %}{% endif %}
                     </tr>
                 </thead>
                 <tbody>
                     {% for d in data %}
-                    <tr class="{% if d.is_overdue %}overdue-lead{% elif d.sold %}sold{% elif d.lost %}lost{% else %}{{ d.status }}{% endif %}">
+                    <tr class="{% if d.sold %}sold{% elif d.lost %}lost{% else %}{{ d.status }}{% endif %}">
                         {% with chat_url=d.whatsapp_chat_url %}
                         <td data-label="Name">
                             {% if chat_url %}<a href="{{ chat_url }}" target="_blank" rel="noopener noreferrer">{% endif %}
@@ -97,7 +109,11 @@
                             {% include 'shared/request_chat_activity.html' with lead=d %}
                         </td>
                         {% endwith %}
-                        <td data-label="Destinations">{{ d.requested_destinations|join:", "|default:"—" }}</td>
+                        <td data-label="Destinations">
+                            {% if not performance and not pending_review %}
+                            <button type="button" class="req-btn req-btn--outline req-btn--sm" data-quick-edit="{% url 'request_quick_edit' d.pk %}" data-focus-destination>{{ d.requested_destinations|join:", "|default:"Choose destination" }}</button>
+                            {% else %}{{ d.requested_destinations|join:", "|default:"—" }}{% endif %}
+                        </td>
                         {% if performance %}
                         <td data-label="Agent">{{ d.assigned_to.get_full_name|default:d.assigned_to.username }}</td>
                         <td data-label="WhatsApp Line">{{ d.active_whatsapp_line|default:d.whatsapp_received_on|default:"—" }}</td>
@@ -143,18 +159,22 @@
                         {% if pending_review %}
                         <td data-label="Review">
                             <button type="button" class="req-btn req-btn--outline req-btn--sm"
-                                    data-history-url="{% url 'earlier_requests' d.pk %}"
+                                    data-history-url="{% url 'earlier_requests' d.pk %}{% if performance %}?performance=1{% endif %}"
                                     data-history-title="Earlier requests for {{ d.name }}">
                                 <i class="fas fa-history" aria-hidden="true"></i> Earlier requests
                             </button>
-                            <form method="post" action="{% url 'resolve_returning_request' d.pk %}" class="req-review-actions">
+                            {% if not performance %}<form method="post" action="{% url 'resolve_returning_request' d.pk %}" class="req-review-actions">
                                 {% csrf_token %}
                                 <button name="decision" value="keep" class="req-btn req-btn--primary req-btn--sm">Keep as new</button>
                                 <button name="decision" value="duplicate" class="req-btn req-btn--outline req-btn--sm">Archive duplicate</button>
-                            </form>
+                            </form>{% endif %}
                         </td>
-                        {% elif not performance and not request.ehkina_pilot %}
-                        <td data-label="Edit"><a href="{% url 'edit-model' d.pk %}" class="req-btn req-btn--outline req-btn--sm">Edit</a></td>
+                        {% elif not performance %}
+                        <td data-label="Edit">
+                            <button type="button" class="req-btn req-btn--outline req-btn--sm" data-quick-edit="{% url 'request_quick_edit' d.pk %}" title="Quick edit" aria-label="Quick edit {{ d.name }}"><i class="fas fa-pen" aria-hidden="true"></i></button>
+                            {% if not request.ehkina_pilot %}<a href="{% url 'edit-model' d.pk %}" class="req-btn req-btn--outline req-btn--sm">Edit</a>{% endif %}
+                        </td>
+                        {% if not request.ehkina_pilot %}
                         <td data-label="Archive">
                             <a href="{% url 'archive_lead' d.pk %}" class="req-link--danger req-btn--sm">Archive</a>
                             {% if d.contact_phone_key %}
@@ -169,9 +189,10 @@
                             {% endif %}
                         </td>
                         {% endif %}
+                        {% endif %}
                     </tr>
                     {% empty %}
-                    <tr><td colspan="{% if pending_review %}8{% elif request.ehkina_pilot %}7{% else %}9{% endif %}"><div class="req-empty"><i class="fas fa-inbox"></i>{% if pending_review %}No returning requests to review.{% else %}No requests found.{% endif %}</div></td></tr>
+                    <tr><td colspan="{% if performance %}{% if pending_review %}10{% else %}9{% endif %}{% elif pending_review or request.ehkina_pilot %}8{% else %}9{% endif %}"><div class="req-empty"><i class="fas fa-inbox"></i>{% if pending_review %}No returning requests to review.{% else %}No requests found.{% endif %}</div></td></tr>
                     {% endfor %}
                 </tbody>
             </table>
@@ -223,5 +244,13 @@
 <script src="{% static 'JS/request-actions.js' %}" defer></script>
 <script src="{% static 'JS/request-chat-activity.js' %}" defer></script>
 {% if pending_review %}{% include 'shared/history_dialog.html' %}{% endif %}
+{% if not pending_review and not performance %}
+<dialog id="request-quick-edit" class="request-stage-dialog" aria-labelledby="request-quick-edit-title">
+    <form method="dialog"><button class="req-btn req-btn--outline req-btn--sm">Close</button></form>
+    <h2 id="request-quick-edit-title">Quick edit request</h2>
+    <div data-quick-content aria-live="polite"></div>
+</dialog>
+<script src="{% static 'JS/request-quick-edit.js' %}" defer></script>
+{% endif %}
 </body>
 </html>

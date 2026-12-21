@@ -92,6 +92,33 @@ class LeadDestinationForm(forms.ModelForm):
         return data
 
 
+class RequestQuickEditForm(LeadDestinationForm):
+    class Meta:
+        model = Lead
+        fields = (
+            'name', 'country_code', 'phone', 'destination', 'additional_destinations',
+            'assigned_to', 'request_notes',
+        )
+        widgets = {'request_notes': forms.Textarea(attrs={'rows': 3})}
+
+    def clean_destination(self):
+        destination = self.cleaned_data['destination']
+        if destination and destination not in dict(self.fields['destination'].widget.choices):
+            raise forms.ValidationError('Choose a destination from the list.')
+        return destination
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        agents = self.fields['assigned_to'].queryset.filter(is_active=True)
+        if self.instance.is_ehkina_pilot:
+            agents = agents.filter(pk=self.instance.assigned_to_id)
+        else:
+            agents = agents.exclude(crm_profile__ehkina_pilot=True)
+        self.fields['assigned_to'].queryset = agents.order_by('first_name', 'last_name', 'username')
+        self.fields['assigned_to'].required = True
+        self.fields['request_notes'].label = 'Notes'
+
+
 class CreateLeadForm(LeadDestinationForm):
     class Meta:
         model = Lead

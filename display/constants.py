@@ -69,6 +69,7 @@ REQUEST_OUTCOME_REASONS = {
         "Service or destination not offered",
         "Budget below minimum before quoting",
         "Non-sales inquiry or spam",
+        "No response",
         "Other",
     ),
 }

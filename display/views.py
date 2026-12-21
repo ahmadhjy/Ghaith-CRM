@@ -40,7 +40,7 @@ from collections import Counter
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.utils.timezone import now, timedelta
 from django.utils import timezone
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.conf import settings
 from reportlab.lib.pagesizes import letter
 from reportlab.lib import colors
@@ -398,7 +398,7 @@ def display_data(request, performance=False):
     search_query = request.GET.get('search', '')
     if performance and not user_can_view_ghaith_performance(request.user):
         raise PermissionDenied
-    pending_review = not performance and request.GET.get('review') == 'pending'
+    pending_review = request.GET.get('review') == 'pending'
 
     today = timezone.localdate()
     month_start, next_month = _aware_month_bounds(today.year, today.month)
@@ -414,7 +414,7 @@ def display_data(request, performance=False):
     agent_stats = []
     filter_query = ''
     if performance:
-        leads = Lead.objects.filter(is_ehkina_pilot=False).select_related('assigned_to')
+        leads = requests_with_review_state(Lead.objects.filter(is_ehkina_pilot=False).select_related('assigned_to'))
         date_form = PerformanceDateForm(request.GET)
         if date_form.is_valid():
             start, end = date_form.cleaned_data['date_from'], date_form.cleaned_data['date_to']
@@ -457,6 +457,7 @@ def display_data(request, performance=False):
             Q(phone__icontains=search_query) |
             Q(finalization_notes__icontains=search_query) |
             Q(chat_summary__icontains=search_query) |
+            Q(request_notes__icontains=search_query) |
             Q(whatsapp_received_on__icontains=search_query) |
             Q(assigned_to__username__icontains=search_query) |
             Q(assigned_to__first_name__icontains=search_query) |
@@ -491,6 +492,11 @@ def display_data(request, performance=False):
         for row in [performance_totals, *agent_stats]:
             closed = row['sold_total'] + row['lost_total']
             row['conversion'] = round(100 * row['sold_total'] / closed, 1) if closed else None
+    if performance:
+        returning = leads.filter(needs_returning_review=True, is_archived=False)
+        pending_count = returning.count()
+        if pending_review:
+            leads = returning
     if not pending_review:
         counts = leads.aggregate(**{
             f'tab_{status}': Count('pk', filter=condition)
@@ -501,6 +507,21 @@ def display_data(request, performance=False):
             for status, (label, _) in REQUEST_TABS.items()
         ]
         leads = leads.filter(REQUEST_TABS[selected_status][1])
+
+    if performance and request.GET.get('export') in {'pdf', 'xlsx'}:
+        if not date_form.is_valid():
+            return HttpResponseBadRequest('Correct the date and agent filters before exporting.')
+        from display.request_exports import export_requests
+
+        scope = 'Returning Requests' if pending_review else REQUEST_TABS[selected_status][0]
+        return export_requests(
+            leads, request.GET['export'], title='Ghaith Performance',
+            filters=[scope, performance_period, *(
+                f'{field.label or key}: {date_form.cleaned_data[key]}'
+                for key, field in date_form.fields.items()
+                if date_form.cleaned_data.get(key)
+            ), f'Search: {search_query}' if search_query else ''],
+        )
 
     paginator = Paginator(leads, 30)
     page = request.GET.get('page')

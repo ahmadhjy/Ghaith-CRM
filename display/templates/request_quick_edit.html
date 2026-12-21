@@ -1,0 +1,30 @@
+<form method="post" action="{% url 'request_quick_edit' lead.pk %}" data-quick-form data-initial-stage="{{ initial_stage }}">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {{ status_form.non_field_errors }}
+    {{ status_form.reasons.errors }}
+    <div class="request-quick-fields">
+        <div class="req-field">{{ form.name.as_field_group }}</div>
+        <div class="req-field">{{ form.assigned_to.as_field_group }}</div>
+        <div class="req-field">{{ form.country_code.as_field_group }}</div>
+        <div class="req-field">{{ form.phone.as_field_group }}</div>
+        {% include 'shared/request_destinations.html' %}
+        <div class="req-field">{{ status_form.stage.as_field_group }}</div>
+        <div class="req-field request-quick-wide">{{ form.request_notes.as_field_group }}</div>
+        <div class="req-field request-quick-wide" data-quick-stage="sold">
+            {{ status_form.selling_price.as_field_group }}
+            {{ status_form.net.as_field_group }}
+        </div>
+        {% for stage, reasons in outcome_reasons.items %}
+        <fieldset class="request-reasons request-quick-wide" data-quick-stage="{{ stage }}">
+            <legend>Reasons</legend>
+            {% for reason in reasons %}
+            <label><input name="reasons" type="checkbox" value="{{ reason }}" {% if reason in status_form.reasons.value %}checked{% endif %}> {{ reason }}</label>
+            {% endfor %}
+        </fieldset>
+        {% endfor %}
+        <div class="req-field request-quick-wide" data-quick-stage="followup">{{ status_form.follow_up_date.as_field_group }}</div>
+    </div>
+    <p data-quick-error role="alert"></p>
+    <button type="submit" class="req-btn req-btn--primary">Save changes</button>
+</form>

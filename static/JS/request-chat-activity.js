@@ -10,6 +10,7 @@
             const direction = badge.dataset.chatDirection;
             const overdue = direction === 'inbound' && Date.parse(badge.dataset.chatDue) <= now;
             badge.hidden = !direction;
+            badge.closest('tr')?.classList.toggle('overdue-lead', overdue);
             badge.classList.toggle('request-chat-activity--replied', direction === 'outbound');
             badge.classList.toggle('request-chat-activity--overdue', overdue);
             badge.querySelector('[data-chat-state]').textContent = direction === 'outbound'

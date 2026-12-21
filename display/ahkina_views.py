@@ -7,16 +7,16 @@ from django import forms
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.db import IntegrityError, transaction
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateformat import format as date_format
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from display.constants import EHKINA_PHONE_PATTERN, REQUEST_OUTCOME_REASONS
-from display.forms import outcome_notes, outcome_reason_field
+from display.forms import RequestQuickEditForm, outcome_notes, outcome_reason_field
 from display.lead_errors import LeadSyncError
 from display.models import ActiveEhkinaChat, BlacklistedPhone, CrmUserProfile, EhkinaIgnoredConversation, Lead
 from display.phone_utils import contact_phone_key
@@ -277,14 +277,16 @@ def start_new_ehkina_request(request, pk):
 @login_required
 @require_GET
 def earlier_requests(request, pk):
-    pending = requests_with_review_state(requests_for_user(request)).filter(needs_returning_review=True)
+    performance = request.GET.get('performance') == '1' and user_can_view_ghaith_performance(request.user)
+    visible = Lead.objects.filter(is_archived=False, is_ehkina_pilot=False) if performance else requests_for_user(request)
+    pending = requests_with_review_state(visible).filter(needs_returning_review=True)
     lead = get_object_or_404(pending, pk=pk)
     matches = Lead.objects.filter(
         pk__lt=lead.pk, contact_phone_key=lead.contact_phone_key, is_ehkina_pilot=lead.is_ehkina_pilot,
     )
-    if not request.user.is_staff or request.ehkina_pilot:
+    if not performance and (not request.user.is_staff or request.ehkina_pilot):
         matches = matches.filter(assigned_to=request.user)
-    return render(request, 'request_history_rows.html', {'matches': matches.order_by('-pk'), 'returning': lead})
+    return render(request, 'request_history_rows.html', {'matches': matches.order_by('-pk'), 'returning': lead, 'read_only': performance})
 
 
 @login_required
@@ -402,6 +404,71 @@ def resolve_returning_request(request, pk):
     return redirect(reverse('display_data') + '?review=pending')
 
 
+def save_request_stage(lead, data):
+    stage = data['stage']
+    if lead.request_stage == stage:
+        return
+    if stage in REQUEST_OUTCOME_REASONS:
+        data['why'] = outcome_notes(stage, data['reasons'])
+    if stage in {'sold', 'lost', 'followup'}:
+        data['outcome'] = 'postponed' if stage == 'followup' else stage
+        apply_close_deal(lead, data)
+    else:
+        lead.status = stage
+        lead.sold = lead.lost = False
+        if stage == 'done':
+            lead.finalization_notes = data['why']
+        lead.status_changed_at = timezone.now()
+        lead.save()
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def request_quick_edit(request, pk):
+    visible = requests_for_user(request)
+    with transaction.atomic():
+        lead = get_object_or_404(
+            visible.select_for_update() if request.method == 'POST' else visible, pk=pk,
+        )
+        if requests_with_review_state(visible).filter(pk=pk, needs_returning_review=True).exists():
+            raise Http404
+        data = request.POST if request.method == 'POST' else None
+        form = RequestQuickEditForm(data, instance=lead)
+        stages = [(lead.request_stage, lead.get_status_display()), *REQUEST_STAGES] if (
+            lead.request_stage not in dict(REQUEST_STAGES)
+        ) else REQUEST_STAGES
+        status = InlineStatusForm(data, initial={
+            'stage': lead.request_stage, 'selling_price': lead.selling_price, 'net': lead.net,
+            'follow_up_date': lead.follow_up,
+        })
+        status.fields['stage'].choices = stages
+        status.fields['follow_up_date'].widget = forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'})
+        if request.method == 'POST' and form.is_valid() and status.is_valid():
+            try:
+                with transaction.atomic():
+                    edited = form.save(commit=False)
+                    if 'assigned_to' in form.changed_data:
+                        profile = getattr(edited.assigned_to, 'crm_profile', None)
+                        edited.department = profile.department if profile else None
+                    if edited.request_stage == status.cleaned_data['stage']:
+                        edited.save()
+                    else:
+                        save_request_stage(edited, status.cleaned_data)
+            except (forms.ValidationError, LeadSyncError) as exc:
+                status.add_error(None, exc.message)
+            else:
+                return JsonResponse({
+                    'saved': True,
+                    'warning': 'Saved. Ehkina summary refresh failed.' if (
+                        getattr(edited, '_ahkina_summary_ok', None) is False
+                    ) else '',
+                })
+    return render(request, 'request_quick_edit.html', {
+        'form': form, 'status_form': status, 'lead': lead, 'initial_stage': status.initial['stage'],
+        'outcome_reasons': REQUEST_OUTCOME_REASONS,
+    }, status=422 if request.method == 'POST' else 200)
+
+
 @login_required(login_url='/login/')
 @require_POST
 def request_status(request, pk):
@@ -411,7 +478,6 @@ def request_status(request, pk):
             'error': ' '.join(message for errors in form.errors.values() for message in errors),
         }, status=422)
     data = form.cleaned_data
-    stage = data['stage']
     try:
         with transaction.atomic():
             lead = get_object_or_404(
@@ -421,23 +487,8 @@ def request_status(request, pk):
                 pk=pk, needs_returning_review=True,
             ).exists():
                 return JsonResponse({'error': 'Review this returning request before changing its status.'}, status=422)
-            if lead.request_stage != stage:
-                if stage in REQUEST_OUTCOME_REASONS:
-                    try:
-                        data['why'] = outcome_notes(stage, data['reasons'])
-                    except forms.ValidationError as exc:
-                        return JsonResponse({'error': exc.messages[0]}, status=422)
-                if stage in {'sold', 'lost', 'followup'}:
-                    data['outcome'] = 'postponed' if stage == 'followup' else stage
-                    apply_close_deal(lead, data)
-                else:
-                    lead.status = stage
-                    lead.sold = lead.lost = False
-                    if stage == 'done':
-                        lead.finalization_notes = data['why']
-                    lead.status_changed_at = timezone.now()
-                    lead.save()
-    except LeadSyncError as exc:
+            save_request_stage(lead, data)
+    except (forms.ValidationError, LeadSyncError) as exc:
         return JsonResponse({'error': exc.message}, status=422)
     return JsonResponse({
         'stage': lead.request_stage,

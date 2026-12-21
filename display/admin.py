@@ -74,6 +74,18 @@ class TakeoverFilter(admin.SimpleListFilter):
         return queryset
 
 class LeadAdmin(admin.ModelAdmin):
+    actions = ('export_requests_pdf', 'export_requests_excel')
+
+    @admin.action(description='Export selected requests as PDF')
+    def export_requests_pdf(self, request, queryset):
+        from display.request_exports import export_requests
+        return export_requests(queryset, 'pdf')
+
+    @admin.action(description='Export selected requests as Excel')
+    def export_requests_excel(self, request, queryset):
+        from display.request_exports import export_requests
+        return export_requests(queryset, 'xlsx')
+
     search_fields = ['name', 'destination', 'phone', 'external_id']
     list_display = ['name', 'status', 'department', 'assigned_to', 'phone', 'sold', 'lost', 'last_modified']
     list_filter = ['status', 'department', 'sold', 'lost', 'assigned_to', IsOverdueFilter, TakeoverFilter]
@@ -90,7 +102,7 @@ class LeadAdmin(admin.ModelAdmin):
         ('Pipeline', {
             'fields': (
                 'status', 'department', 'assigned_to', 'destination', 'type_of_service',
-                'sold', 'lost', 'urgent', 'follow_up',
+                'sold', 'lost', 'urgent', 'follow_up', 'request_notes',
             ),
         }),
         ('WhatsApp / Sophia', {

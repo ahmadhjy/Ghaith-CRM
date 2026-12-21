@@ -113,3 +113,10 @@
 .request-chat-activity--overdue { background: #ffe1e1; color: #991b1b; }
 .request-chat-activity--replied { background: #dcfce7; color: #166534; }
 .request-blacklist-dot { color: #111; }
+
+#request-quick-edit { width: min(46rem, calc(100% - 2rem)); }
+.request-quick-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .8rem; }
+.request-quick-fields .req-field { min-width: 0; margin: 0; }
+.request-quick-fields select, .request-quick-fields textarea { max-width: 100%; }
+.request-quick-wide { grid-column: 1 / -1; }
+.request-quick-fields [hidden] { display: none; }

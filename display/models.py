@@ -247,6 +247,7 @@ class Lead(models.Model):
     special_request = models.TextField(blank=True)
     urgent = models.BooleanField(default=False)
     assignment_notes = models.TextField(blank=True)
+    request_notes = models.TextField(blank=True)
     supplier = models.CharField(max_length=200, blank=True)
     sold = models.BooleanField(blank=True, default=False)
     lost = models.BooleanField(blank=True, default=False)
