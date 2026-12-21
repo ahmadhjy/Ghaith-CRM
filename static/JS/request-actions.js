@@ -88,6 +88,21 @@
         submit.disabled = false;
     });
 
+    document.querySelectorAll('[data-copy-phone]').forEach(button => {
+        let feedbackTimeout;
+        button.addEventListener('click', async () => {
+            const status = button.nextElementSibling;
+            window.clearTimeout(feedbackTimeout);
+            try {
+                await navigator.clipboard.writeText(button.dataset.copyPhone);
+                status.textContent = 'Copied';
+            } catch {
+                status.textContent = 'Copy failed';
+            }
+            feedbackTimeout = window.setTimeout(() => { status.textContent = ''; }, 2000);
+        });
+    });
+
     document.querySelectorAll('.request-summary-sync').forEach(button => {
         button.addEventListener('click', async () => {
             button.disabled = true;

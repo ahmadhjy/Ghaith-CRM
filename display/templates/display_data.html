@@ -103,8 +103,17 @@
                         <td data-label="Name">
                             {% if chat_url %}<a href="{{ chat_url }}" target="ghaith-whatsapp" referrerpolicy="no-referrer">{% endif %}
                             <strong>{{ d.name }}</strong>
-                            {% if d.phone %}<span class="req-lead-passengers" dir="ltr">{{ d.phone }}</span>{% endif %}
                             {% if chat_url %}</a>{% endif %}
+                            {% if d.phone %}
+                            <div class="req-lead-phone">
+                                <span class="req-lead-passengers" dir="ltr">{{ d.phone }}</span>
+                                <button type="button" class="req-btn req-btn--outline req-btn--sm" data-copy-phone="{{ d.phone }}"
+                                        title="Copy phone number" aria-label="Copy phone number for {{ d.name }}">
+                                    <i class="fas fa-copy" aria-hidden="true"></i>
+                                </button>
+                                <span data-copy-feedback role="status"></span>
+                            </div>
+                            {% endif %}
                             {% include 'shared/request_chat_activity.html' with lead=d %}
                         </td>
                         {% endwith %}

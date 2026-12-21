@@ -125,3 +125,7 @@
 .request-chat-activity--waiting { background: #ffedd5; color: #9a3412; }
 .req-table tbody tr.request-row--waiting > td { background: #fff7ed; }
 .req-table tbody tr.overdue-lead > td { background: #fff1f2; }
+
+.req-lead-phone { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.req-lead-phone .req-lead-passengers { margin: 0; }
+.req-lead-phone [data-copy-feedback] { font-size: .75rem; }

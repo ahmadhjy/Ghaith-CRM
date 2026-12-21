@@ -81,6 +81,7 @@ class RequestTableTests(TestCase):
         self.assertContains(response, 'You Replied')
         self.assertNotContains(response, 'Last Customer Msg')
         self.assertContains(response, 'target="ghaith-whatsapp"')
+        self.assertContains(response, 'data-copy-phone="70123456"')
         self.assertNotContains(response, 'class="overdue-lead"')
 
     def test_unqualified_other_saves_internal_notes(self):
