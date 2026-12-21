@@ -8,7 +8,7 @@
                 <td data-label="Created">{{ lead.created_at|date:"j M Y" }}</td>
                 <td data-label="Destination">{{ lead.requested_destinations|join:", "|default:"—" }}</td>
                 <td data-label="Status">{% if lead.request_stage == 'sold' %}Sold{% elif lead.request_stage == 'lost' %}Lost{% else %}{{ lead.get_status_display }}{% endif %}{% if lead.is_archived %} (Archived){% endif %}</td>
-                {% if not read_only %}<td data-label="Active chat">{% if returning.whatsapp_received_on and lead.assigned_to_id == request.user.pk %}
+                {% if not read_only %}<td data-label="Active chat">{% if can_link_chat %}
                     <form method="post" action="{% url 'activate_returning_chat' returning.pk lead.pk %}"
                           onsubmit="return confirm('Keep this earlier request and link the returning chat to it?')">
                         {% csrf_token %}
@@ -17,7 +17,7 @@
                 {% endif %}</td>{% endif %}
             </tr>
             {% empty %}
-            <tr><td colspan="5">Ask a manager to check the earlier request outside your list.</td></tr>
+            <tr><td colspan="5">No earlier requests found.</td></tr>
             {% endfor %}
         </tbody>
     </table>

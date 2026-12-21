@@ -165,6 +165,28 @@ class AhkinaIntegrationTests(TestCase):
         self.assertTrue(LeadTask.objects.filter(pk=order.pk, lead=source).exists())
         self.assertEqual(BlacklistedPhone.objects.count(), 2)
 
+    def test_link_returning_chat_to_another_agents_request(self):
+        source = Lead.objects.get(pk=self.send().json()['lead_id'])
+        other = User.objects.create_user('other-owner')
+        Lead.objects.filter(pk=source.pk).update(assigned_to=other)
+        pending_id = self.send(conversation_id='returning', event_id='returning-event').json()['lead_id']
+        url = reverse('activate_returning_chat', args=[pending_id, source.pk])
+
+        self.client.force_login(other)
+        self.assertEqual(self.client.post(url).status_code, 422)
+        self.client.force_login(self.agent)
+        history = self.client.get(reverse('earlier_requests', args=[pending_id]))
+        self.assertContains(history, url)
+        self.assertRedirects(self.client.post(url), reverse('active_chats'))
+        self.assertFalse(Lead.objects.filter(pk=pending_id).exists())
+        self.assertEqual(ActiveEhkinaChat.objects.get(conversation_id='returning').request_id, source.pk)
+        source.refresh_from_db()
+        self.assertEqual(source.assigned_to, other)
+        self.assertContains(self.client.get(reverse('active_chats')), f'#{source.pk}')
+
+        self.client.force_login(other)
+        self.assertContains(self.client.get(reverse('active_chats')), f'#{source.pk}')
+
     def test_performance_is_restricted_and_filters_across_agents(self):
         path = reverse('ghaith_performance')
         for username in ('agent', 'accounting', 'other-admin'):
@@ -404,7 +426,7 @@ class AhkinaIntegrationTests(TestCase):
     def test_returning_requests_are_reviewed_separately_from_webhook_retries(self):
         other = User.objects.create_user(username='other-agent')
         Lead.objects.create(
-            name='Private earlier request', phone='70123456', country_code='+961', assigned_to=other,
+            name='Earlier request from another agent', phone='70123456', country_code='+961', assigned_to=other,
         )
         own = Lead.objects.create(
             name='Earlier trip', phone='0096170123456', assigned_to=self.agent, is_archived=True,
@@ -419,7 +441,7 @@ class AhkinaIntegrationTests(TestCase):
         self.assertEqual(self.client.get(reverse('takeover_lead', args=[result['lead_id']])).status_code, 404)
         history = self.client.get(reverse('earlier_requests', args=[result['lead_id']]))
         self.assertContains(history, f'#{own.pk} Earlier trip')
-        self.assertNotContains(history, 'Private earlier request')
+        self.assertContains(history, 'Earlier request from another agent')
         url = reverse('resolve_returning_request', args=[result['lead_id']])
         self.assertRedirects(
             self.client.post(url, {'decision': 'keep'}), home + '?review=pending', fetch_redirect_response=False,

@@ -7,6 +7,7 @@ from django import forms
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -284,9 +285,14 @@ def earlier_requests(request, pk):
     matches = Lead.objects.filter(
         pk__lt=lead.pk, contact_phone_key=lead.contact_phone_key, is_ehkina_pilot=lead.is_ehkina_pilot,
     )
-    if not performance and (not request.user.is_staff or request.ehkina_pilot):
+    if request.ehkina_pilot:
         matches = matches.filter(assigned_to=request.user)
-    return render(request, 'request_history_rows.html', {'matches': matches.order_by('-pk'), 'returning': lead, 'read_only': performance})
+    return render(request, 'request_history_rows.html', {
+        'matches': matches.order_by('-pk'),
+        'returning': lead,
+        'read_only': performance,
+        'can_link_chat': lead.channel == CHANNELS['whatsapp'] and bool(lead.whatsapp_received_on),
+    })
 
 
 @login_required
@@ -294,15 +300,18 @@ def earlier_requests(request, pk):
 def activate_returning_chat(request, pk, original_pk):
     with transaction.atomic():
         owned = Lead.objects.filter(assigned_to=request.user, is_ehkina_pilot=request.ehkina_pilot)
-        locked = {lead.pk: lead for lead in owned.select_for_update().filter(pk__in=[pk, original_pk]).order_by('pk')}
+        candidates = owned if request.ehkina_pilot else Lead.objects.filter(is_ehkina_pilot=False)
+        locked = {
+            lead.pk: lead for lead in candidates.select_for_update().filter(pk__in=[pk, original_pk]).order_by('pk')
+        }
         pending, original = locked.get(pk), locked.get(original_pk)
-        if (not pending or not original or original.pk >= pending.pk
+        if (not pending or pending.assigned_to_id != request.user.pk or not original or original.pk >= pending.pk
                 or not pending.contact_phone_key or pending.contact_phone_key != original.contact_phone_key
                 or pending.channel != CHANNELS['whatsapp'] or not pending.whatsapp_received_on
                 or not requests_with_review_state(owned.filter(is_archived=False)).filter(
                     pk=pk, needs_returning_review=True,
                 ).exists()):
-            return JsonResponse({'error': 'Choose an earlier request for the same customer assigned to you.'}, status=422)
+            return JsonResponse({'error': 'Choose an earlier request for the same customer from your returning request.'}, status=422)
         if pending.leadtask_set.exists():
             return JsonResponse({'error': 'This request already has an order and must be kept.'}, status=409)
 
@@ -324,12 +333,19 @@ def activate_returning_chat(request, pk, original_pk):
     return redirect('active_chats')
 
 
+def visible_active_chats(request):
+    scope = Q(request__assigned_to=request.user)
+    if not request.ehkina_pilot:
+        scope |= Q(whatsapp_line__in=request.user.ehkina_whatsapp_lines.values('number'))
+    return ActiveEhkinaChat.objects.filter(
+        scope, request__is_ehkina_pilot=request.ehkina_pilot, expires_at__gt=timezone.now(),
+    )
+
+
 @login_required
 @require_GET
 def active_chats(request):
-    chats = ActiveEhkinaChat.objects.filter(
-        request__assigned_to=request.user, request__is_ehkina_pilot=request.ehkina_pilot, expires_at__gt=timezone.now(),
-    ).select_related('request').order_by('expires_at', 'pk')
+    chats = visible_active_chats(request).select_related('request').order_by('expires_at', 'pk')
     return render(request, 'active_chats.html', {'chats': chats})
 
 
@@ -341,7 +357,9 @@ def request_chat_activity(request):
         return JsonResponse({'error': 'Invalid request IDs.'}, status=400)
     visible = Lead.objects.filter(pk__in=ids, is_ehkina_pilot=request.ehkina_pilot)
     if request.GET.get('performance') != '1' or not user_can_view_ghaith_performance(request.user):
-        visible = visible.filter(assigned_to=request.user)
+        visible = visible.filter(
+            Q(assigned_to=request.user) | Q(pk__in=visible_active_chats(request).values('request_id'))
+        )
     result = {}
     for lead in visible:
         due = lead.next_action_due_at
@@ -359,10 +377,12 @@ def request_chat_activity(request):
 @require_POST
 def terminate_active_chat(request, pk):
     with transaction.atomic():
-        original = get_object_or_404(Lead.objects.select_for_update(), pk=pk, assigned_to=request.user,
-                                     is_ehkina_pilot=request.ehkina_pilot)
-        now = timezone.now()
-        ActiveEhkinaChat.objects.filter(request=original, expires_at__gt=now).update(expires_at=now)
+        original = get_object_or_404(
+            Lead.objects.select_for_update().filter(
+                Q(assigned_to=request.user) | Q(pk__in=visible_active_chats(request).values('request_id')),
+            ), pk=pk, is_ehkina_pilot=request.ehkina_pilot,
+        )
+        visible_active_chats(request).filter(request=original).update(expires_at=timezone.now())
     return redirect('active_chats')
 
 

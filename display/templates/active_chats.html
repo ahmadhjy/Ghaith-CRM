@@ -19,7 +19,7 @@
                 {% for chat in chats %}
                 <tr>
                     <td data-label="Request">
-                        {% if request.ehkina_pilot %}#{{ chat.request_id }}{% else %}
+                        {% if request.ehkina_pilot or chat.request.assigned_to_id != request.user.pk %}#{{ chat.request_id }}{% else %}
                         <a href="{% url 'edit-model' chat.request_id %}">#{{ chat.request_id }}</a>
                         {% endif %}
                         {% if chat.request.whatsapp_chat_url %}
@@ -31,7 +31,7 @@
                     <td data-label="Expires">{{ chat.expires_at|date:"j M Y, H:i" }}</td>
                     <td data-label="Action">
                         <form method="post" action="{% url 'terminate_active_chat' chat.request_id %}"
-                              onsubmit="return confirm('End the active chats linked to this request?')">
+                              onsubmit="return confirm('End the active chats you can access for this request?')">
                             {% csrf_token %}<button class="req-btn req-btn--outline req-btn--sm">Terminate</button>
                         </form>
                     </td>
