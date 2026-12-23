@@ -400,7 +400,6 @@ def display_data(request, performance=False):
     search_query = request.GET.get('search', '')
     if performance and not user_can_view_ghaith_performance(request.user):
         raise PermissionDenied
-    pending_review = request.GET.get('review') == 'pending'
 
     today = timezone.localdate()
     month_start, next_month = _aware_month_bounds(today.year, today.month)
@@ -410,7 +409,7 @@ def display_data(request, performance=False):
     ).count()
     reviewable = requests_with_review_state(requests_for_user(request))
     pending_count = reviewable.filter(needs_returning_review=True).count()
-    leads = reviewable.filter(needs_returning_review=pending_review)
+    leads = reviewable
     date_form = None
     performance_period = ''
     agent_stats = []
@@ -448,7 +447,7 @@ def display_data(request, performance=False):
     ))
     if performance:
         leads = leads.annotate(active_whatsapp_line=Subquery(active_links.order_by('-pk').values('whatsapp_line')[:1]))
-    leads = leads.order_by('-created_at')
+    leads = leads.order_by('-created_at', '-pk')
 
     if search_query:
         leads = leads.filter(
@@ -467,7 +466,6 @@ def display_data(request, performance=False):
             Q(department__name__icontains=search_query)
         ).distinct()
 
-    request_tabs = []
     performance_totals = {}
     if performance:
         awaiting = Q(last_customer_message_at__isnull=False) & (
@@ -494,28 +492,25 @@ def display_data(request, performance=False):
         for row in [performance_totals, *agent_stats]:
             closed = row['sold_total'] + row['lost_total']
             row['conversion'] = round(100 * row['sold_total'] / closed, 1) if closed else None
+    leads = leads.filter(is_archived=False)
     if performance:
-        returning = leads.filter(needs_returning_review=True, is_archived=False)
-        pending_count = returning.count()
-        if pending_review:
-            leads = returning
-    if not pending_review:
-        counts = leads.aggregate(**{
-            f'tab_{status}': Count('pk', filter=condition)
-            for status, (_, condition) in REQUEST_TABS.items()
-        })
-        request_tabs = [
-            (status, label, counts[f'tab_{status}'])
-            for status, (label, _) in REQUEST_TABS.items()
-        ]
-        leads = leads.filter(REQUEST_TABS[selected_status][1])
+        pending_count = leads.filter(needs_returning_review=True).count()
+    counts = leads.aggregate(**{
+        f'tab_{status}': Count('pk', filter=condition)
+        for status, (_, condition) in REQUEST_TABS.items()
+    })
+    request_tabs = [
+        (status, label, counts[f'tab_{status}'])
+        for status, (label, _) in REQUEST_TABS.items()
+    ]
+    leads = leads.filter(REQUEST_TABS[selected_status][1])
 
     if performance and request.GET.get('export') in {'pdf', 'xlsx'}:
         if not date_form.is_valid():
             return HttpResponseBadRequest('Correct the date and agent filters before exporting.')
         from display.request_exports import export_requests
 
-        scope = 'Returning Requests' if pending_review else REQUEST_TABS[selected_status][0]
+        scope = REQUEST_TABS[selected_status][0]
         return export_requests(
             leads, request.GET['export'], title='Ghaith Performance',
             filters=[scope, performance_period, *(
@@ -542,7 +537,6 @@ def display_data(request, performance=False):
         'ahkina_summary_ready': configured('SUMMARY'),
         'selected_status': selected_status,
         'search_query': search_query,
-        'pending_review': pending_review,
         'pending_count': pending_count,
         'monthly_requests': monthly_requests,
         'performance': performance,

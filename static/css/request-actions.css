@@ -129,3 +129,5 @@
 .req-lead-phone { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .req-lead-phone .req-lead-passengers { margin: 0; }
 .req-lead-phone [data-copy-feedback] { font-size: .75rem; }
+
+.request-review-badge { display: inline-block; padding: .25rem .5rem; border-radius: .5rem; background: #e0e7ff; color: #312e81; font-size: .8rem; }

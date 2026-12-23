@@ -449,8 +449,11 @@ class AhkinaIntegrationTests(TestCase):
         self.assertEqual(self.send().json(), {'lead_id': result['lead_id'], 'created': False})
         self.client.force_login(self.agent)
         home = reverse('display_data')
-        self.assertNotContains(self.client.get(home, follow=True), 'Returning inquiry')
-        self.assertContains(self.client.get(home, {'review': 'pending'}, follow=True), 'Returning inquiry')
+        Lead.objects.create(name='Regular request', assigned_to=self.agent)
+        page = self.client.get(home, follow=True)
+        self.assertContains(page, 'Regular request')
+        self.assertContains(page, 'Returning inquiry')
+        self.assertContains(page, 'Returning · Needs review')
         self.assertNotContains(self.client.get(reverse('takeover_list')), 'Returning inquiry')
         self.assertEqual(self.client.get(reverse('takeover_lead', args=[result['lead_id']])).status_code, 404)
         history = self.client.get(reverse('earlier_requests', args=[result['lead_id']]))
@@ -458,16 +461,16 @@ class AhkinaIntegrationTests(TestCase):
         self.assertContains(history, 'Earlier request from another agent')
         url = reverse('resolve_returning_request', args=[result['lead_id']])
         self.assertRedirects(
-            self.client.post(url, {'decision': 'keep'}), home + '?review=pending', fetch_redirect_response=False,
+            self.client.post(url, {'decision': 'keep'}), home, fetch_redirect_response=False,
         )
         self.assertContains(self.client.get(home, follow=True), 'Returning inquiry')
-        self.assertNotContains(self.client.get(home, {'review': 'pending'}, follow=True), 'Returning inquiry')
+        self.assertNotContains(self.client.get(home, follow=True), 'Returning · Needs review')
 
         duplicate = self.send(conversation_id='another-chat', event_id='another-event').json()
         duplicate_url = reverse('resolve_returning_request', args=[duplicate['lead_id']])
         self.assertRedirects(
             self.client.post(duplicate_url, {'decision': 'duplicate'}),
-            home + '?review=pending', fetch_redirect_response=False,
+            home, fetch_redirect_response=False,
         )
         self.assertTrue(Lead.objects.get(pk=duplicate['lead_id']).is_archived)
 
@@ -588,6 +591,8 @@ class AhkinaIntegrationTests(TestCase):
 
     def test_unscoped_summary_is_rejected_for_a_branched_request(self):
         source = Lead.objects.get(pk=self.send().json()['lead_id'])
+        source.created_at -= timezone.timedelta(days=1)
+        Lead.objects.filter(pk=source.pk).update(created_at=source.created_at)
         self.client.force_login(self.agent)
         self.client.post(reverse('start_new_ehkina_request', args=[source.pk]))
         branch = Lead.objects.get(previous_ehkina_request=source)

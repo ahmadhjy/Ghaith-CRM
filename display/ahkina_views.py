@@ -10,7 +10,6 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
@@ -421,7 +420,7 @@ def resolve_returning_request(request, pk):
     get_object_or_404(own_requests, pk=pk)
     pending = requests_with_review_state(own_requests).filter(pk=pk, needs_returning_review=True)
     pending.update(returning_request_reviewed=True, is_archived=action == 'duplicate')
-    return redirect(reverse('display_data') + '?review=pending')
+    return redirect('display_data')
 
 
 def save_request_stage(lead, data):

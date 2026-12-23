@@ -53,7 +53,7 @@ class RequestTableTests(TestCase):
         )
         self.client.force_login(User.objects.create_user('sara'))
         url = reverse('ghaith_performance')
-        params = {'review': 'pending', 'search': 'Returning'}
+        params = {'search': 'Returning'}
         response = self.client.get(url, params)
         self.assertContains(response, 'Returning customer')
         self.assertNotContains(response, '>Create New</button>')
