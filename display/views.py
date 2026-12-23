@@ -376,6 +376,7 @@ REQUEST_LOST = Q(status='finalized', sold=False, lost=True)
 REQUEST_UNQUALIFIED = Q(status='done')
 REQUEST_TABS = {
     'all': ('All', ~(REQUEST_SOLD | REQUEST_LOST | REQUEST_UNQUALIFIED)),
+    'returning': ('Returning', Q(needs_returning_review=True)),
     'onhold': ('On Hold', Q(status='onhold')),
     'processing': ('Processing', Q(status='processing')),
     'negotiation': ('Offer Sent', Q(status='negotiation')),
@@ -392,7 +393,8 @@ def display_data(request, performance=False):
     from display.ahkina_views import REQUEST_STAGES, requests_for_user
     from display.services.ahkina import configured
 
-    selected_status = request.GET.get('status', 'all')
+    default_status = 'returning' if request.GET.get('review') == 'pending' else 'all'
+    selected_status = request.GET.get('status', default_status)
     if selected_status in REQUEST_FOLLOW_UP_STAGES:
         selected_status = 'followups'
     if selected_status not in REQUEST_TABS:
@@ -407,9 +409,7 @@ def display_data(request, performance=False):
         assigned_to=request.user, is_ehkina_pilot=request.ehkina_pilot,
         created_at__gte=month_start, created_at__lt=next_month,
     ).count()
-    reviewable = requests_with_review_state(requests_for_user(request))
-    pending_count = reviewable.filter(needs_returning_review=True).count()
-    leads = reviewable
+    leads = requests_with_review_state(requests_for_user(request))
     date_form = None
     performance_period = ''
     agent_stats = []
@@ -493,8 +493,6 @@ def display_data(request, performance=False):
             closed = row['sold_total'] + row['lost_total']
             row['conversion'] = round(100 * row['sold_total'] / closed, 1) if closed else None
     leads = leads.filter(is_archived=False)
-    if performance:
-        pending_count = leads.filter(needs_returning_review=True).count()
     counts = leads.aggregate(**{
         f'tab_{status}': Count('pk', filter=condition)
         for status, (_, condition) in REQUEST_TABS.items()
@@ -537,7 +535,7 @@ def display_data(request, performance=False):
         'ahkina_summary_ready': configured('SUMMARY'),
         'selected_status': selected_status,
         'search_query': search_query,
-        'pending_count': pending_count,
+        'pending_count': counts['tab_returning'],
         'monthly_requests': monthly_requests,
         'performance': performance,
         'date_form': date_form,
