@@ -265,7 +265,10 @@ def api_list_destinations(request):
     from display.models import Destination
 
     sync_catalog_destinations_to_crm()
-    destinations = Destination.objects.all().order_by("name")
+    from catalog.models import Destination as CatalogDestination
+
+    active_names = CatalogDestination.objects.filter(is_active=True).values('name')
+    destinations = Destination.objects.filter(name__in=active_names).order_by("name")
     data = [{"id": d.id, "name": d.name} for d in destinations]
     return JsonResponse({"destinations": data}, status=200)
 

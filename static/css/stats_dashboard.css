@@ -219,3 +219,6 @@ th, td {
     color: #47eb47; /* Dark green for high percentage */
     font-weight: bold;
 }
+
+.stats-report-details > summary { cursor: pointer; padding: .75rem; background: #eef5fc; color: #163c62; border-radius: .5rem; font-weight: 700; }
+.stats-report-details[open] > summary { margin-bottom: .75rem; }

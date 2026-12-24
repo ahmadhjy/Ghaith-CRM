@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.shortcuts import redirect
 from django.utils import timezone
 from django import forms
 from .models import Lead, Destination, DailyReport, MonthlyTarget, Offer, UserMonthlyTarget, Department, CrmUserProfile, SophiaSyncState
@@ -248,13 +249,20 @@ class CustomUserAdmin(UserAdmin):
     )
 
 class DestinationAdmin(admin.ModelAdmin):
-    search_fields = ["name"]
+    def get_model_perms(self, request):
+        return {}
 
-    def save_model(self, request, obj, form, change):
-        super().save_model(request, obj, form, change)
-        from display.destinations import ensure_crm_destination
+    def changelist_view(self, request, extra_context=None):
+        return redirect('admin:catalog_destination_changelist')
 
-        ensure_crm_destination(obj.name)
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 admin.site.register(Lead, LeadAdmin)

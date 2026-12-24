@@ -5,7 +5,8 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from display.models import Destination, Lead
+from catalog.models import Destination
+from display.models import Lead
 from tasks.models import Attachment, LeadTask, Payment, Service
 from tasks.datetime_safety import services_for_client_pdf, services_for_leadtask
 

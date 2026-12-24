@@ -970,8 +970,8 @@ def travellers_list(request):
 
     travellers = qs.order_by('travel_date')
 
-    from display.models import Destination
-    destinations = list(Destination.objects.all().order_by('name').values_list('name', flat=True))
+    from display.models import get_destination_choices
+    destinations = [name for name, _ in get_destination_choices() if name]
 
     return render(request, 'travellers.html', {
         'travellers': travellers,

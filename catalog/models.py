@@ -7,7 +7,7 @@ class Destination(models.Model):
     """Searchable tourism destinations for invoice service lines."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    name = models.CharField(max_length=120, unique=True)
+    name = models.CharField(max_length=200, unique=True)
     country = models.CharField(max_length=80, blank=True)
     is_active = models.BooleanField(default=True)
     sort_order = models.PositiveIntegerField(default=0)

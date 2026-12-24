@@ -3,7 +3,8 @@ from django.test import TestCase
 from django.urls import reverse
 
 from display.forms import CloseDealForm
-from display.models import Destination, Lead
+from catalog.models import Destination
+from display.models import Lead
 
 
 class RequestDestinationTests(TestCase):

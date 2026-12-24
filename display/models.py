@@ -126,26 +126,11 @@ class SophiaSyncState(models.Model):
 
 
 def get_destination_choices():
-    """Destinations from CRM catalog and accounting catalog (merged by name)."""
-    choices = [("", "Select Destination")]
-    names: set[str] = set()
-    try:
-        from catalog.models import Destination as CatalogDestination
+    """Active destinations shared by Requests and Orders."""
+    from catalog.models import Destination as CatalogDestination
 
-        for dest in CatalogDestination.objects.filter(is_active=True).order_by("sort_order", "name"):
-            if dest.name not in names:
-                names.add(dest.name)
-                choices.append((dest.name, dest.name))
-    except Exception:
-        pass
-    try:
-        for dest in Destination.objects.all().order_by("name"):
-            if dest.name not in names:
-                names.add(dest.name)
-                choices.append((dest.name, dest.name))
-    except Exception:
-        pass
-    return choices
+    names = CatalogDestination.objects.filter(is_active=True).values_list('name', flat=True)
+    return [('', 'Select Destination'), *((name, name) for name in names)]
 
 
 class Lead(models.Model):

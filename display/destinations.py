@@ -4,12 +4,16 @@ from __future__ import annotations
 
 
 def ensure_crm_destination(name: str) -> None:
-    """Ensure a display.Destination row exists for CRM lead dropdowns."""
+    """Register a destination while maintaining the legacy API identifier."""
     from display.models import Destination
 
     cleaned = (name or "").strip()
     if not cleaned:
         return
+    from catalog.models import Destination as CatalogDestination
+
+    if not CatalogDestination.objects.filter(name__iexact=cleaned).exists():
+        CatalogDestination.objects.get_or_create(name=cleaned)
     Destination.objects.get_or_create(name=cleaned)
 
 

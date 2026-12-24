@@ -56,16 +56,19 @@
             <button class="req-btn req-btn--primary" type="submit">View report</button>
         </form>
         <p>Last imported {{ ahkina_report.synced_at|date:"d M Y, H:i" }}</p>
-        <div class="req-table-wrap">
-            <table class="req-table">
-                <thead><tr><th>Report</th><th>Metric</th><th>Channel</th><th>Line</th><th>Value</th></tr></thead>
-                <tbody>
-                {% for metric in ahkina_report.metrics %}
-                    <tr><td>{{ metric.report }}</td><td>{{ metric.label }}</td><td>{{ metric.channel|default:"—" }}</td><td>{{ metric.line|default:"—" }}</td><td>{{ metric.value }} {{ metric.unit }}</td></tr>
-                {% empty %}<tr><td colspan="5">No metrics returned for this day.</td></tr>{% endfor %}
-                </tbody>
-            </table>
-        </div>
+        <details class="stats-report-details">
+            <summary>Report metrics ({{ ahkina_report.metrics|length }})</summary>
+            <div class="req-table-wrap">
+                <table class="req-table">
+                    <thead><tr><th>Report</th><th>Metric</th><th>Channel</th><th>Line</th><th>Value</th></tr></thead>
+                    <tbody>
+                    {% for metric in ahkina_report.metrics %}
+                        <tr><td>{{ metric.report }}</td><td>{{ metric.label }}</td><td>{{ metric.channel|default:"—" }}</td><td>{{ metric.line|default:"—" }}</td><td>{{ metric.value }} {{ metric.unit }}</td></tr>
+                    {% empty %}<tr><td colspan="5">No metrics returned for this day.</td></tr>{% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </details>
     </section>
     {% endif %}
 
